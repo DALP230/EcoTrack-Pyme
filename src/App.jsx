@@ -34,33 +34,91 @@ const mesActualTexto = () => {
   const a = new Date();
   return `${a.getFullYear()}-${dosDigitos(a.getMonth() + 1)}`;
 };
+const fechaTexto = () => {
+  const a = new Date();
+  return `${a.getFullYear()}-${dosDigitos(a.getMonth() + 1)}-${dosDigitos(a.getDate())}`;
+};
 const fmt = (n, dec = 2) => Number(n || 0).toFixed(dec);
 
-const obtenerPeriodo = (tipo, mesPersonalizado) => {
-  if (tipo === 'todos') {
-    return { todos: true, mes: null, anio: null, etiqueta: 'Historial Completo', sufijo: 'Historial' };
-  }
+const inicioDeDia = (fecha) => { const d = new Date(fecha); d.setHours(0, 0, 0, 0); return d; };
+const finDeDia = (fecha) => { const d = new Date(fecha); d.setHours(23, 59, 59, 999); return d; };
+const inicioDeSemana = (fecha) => {
+  const d = new Date(fecha);
+  const dia = d.getDay(); // 0 = domingo
+  const diff = (dia === 0 ? -6 : 1) - dia; // la semana inicia en lunes
+  const inicio = new Date(d);
+  inicio.setDate(d.getDate() + diff);
+  return inicioDeDia(inicio);
+};
+
+// tipo: 'hoy' | 'ayer' | 'ultimos2' | 'ultimos3' | 'semana' | 'semana_anterior' |
+//       'actual' | 'anterior' | 'personalizado' (mes) | 'rango' (fechas) | 'todos'
+const obtenerPeriodo = (tipo, opciones = {}) => {
   const ahora = new Date();
-  let mes = ahora.getMonth();
-  let anio = ahora.getFullYear();
-  if (tipo === 'anterior') {
-    mes -= 1;
-    if (mes < 0) { mes = 11; anio -= 1; }
+
+  if (tipo === 'todos') {
+    return { todos: true, desde: null, hasta: null, etiqueta: 'Historial Completo', sufijo: 'Historial' };
   }
-  if (tipo === 'personalizado' && /^\d{4}-\d{2}$/.test(mesPersonalizado || '')) {
-    anio = Number(mesPersonalizado.slice(0, 4));
-    mes = Number(mesPersonalizado.slice(5, 7)) - 1;
+  if (tipo === 'hoy') {
+    return { todos: false, desde: inicioDeDia(ahora), hasta: finDeDia(ahora), etiqueta: 'Hoy', sufijo: 'Hoy' };
   }
-  const nombre = new Date(anio, mes, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
-  const prefijo = tipo === 'actual' ? 'Mes Actual' : tipo === 'anterior' ? 'Mes Anterior' : 'Mes Seleccionado';
-  return { todos: false, mes, anio, etiqueta: `${prefijo} (${nombre})`, sufijo: `${mes + 1}_${anio}` };
+  if (tipo === 'ayer') {
+    const ayer = new Date(ahora); ayer.setDate(ahora.getDate() - 1);
+    return { todos: false, desde: inicioDeDia(ayer), hasta: finDeDia(ayer), etiqueta: 'Ayer', sufijo: 'Ayer' };
+  }
+  if (tipo === 'ultimos2' || tipo === 'ultimos3') {
+    const dias = tipo === 'ultimos2' ? 1 : 2;
+    const desde = new Date(ahora); desde.setDate(ahora.getDate() - dias);
+    const etiqueta = tipo === 'ultimos2' ? 'Últimos 2 días' : 'Últimos 3 días';
+    return { todos: false, desde: inicioDeDia(desde), hasta: finDeDia(ahora), etiqueta, sufijo: etiqueta.replace(/\s/g, '') };
+  }
+  if (tipo === 'semana' || tipo === 'semana_anterior') {
+    const inicioActual = inicioDeSemana(ahora);
+    if (tipo === 'semana') {
+      return { todos: false, desde: inicioActual, hasta: finDeDia(ahora), etiqueta: 'Esta Semana', sufijo: 'EstaSemana' };
+    }
+    const inicio = new Date(inicioActual); inicio.setDate(inicioActual.getDate() - 7);
+    const fin = new Date(inicioActual); fin.setDate(inicioActual.getDate() - 1);
+    return { todos: false, desde: inicioDeDia(inicio), hasta: finDeDia(fin), etiqueta: 'Semana Anterior', sufijo: 'SemanaAnterior' };
+  }
+  if (tipo === 'actual' || tipo === 'anterior' || tipo === 'personalizado') {
+    let mes = ahora.getMonth();
+    let anio = ahora.getFullYear();
+    if (tipo === 'anterior') {
+      mes -= 1;
+      if (mes < 0) { mes = 11; anio -= 1; }
+    }
+    if (tipo === 'personalizado' && /^\d{4}-\d{2}$/.test(opciones.mesPersonalizado || '')) {
+      anio = Number(opciones.mesPersonalizado.slice(0, 4));
+      mes = Number(opciones.mesPersonalizado.slice(5, 7)) - 1;
+    }
+    const desde = new Date(anio, mes, 1, 0, 0, 0, 0);
+    const hasta = finDeDia(new Date(anio, mes + 1, 0));
+    const nombre = desde.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+    const prefijo = tipo === 'actual' ? 'Mes Actual' : tipo === 'anterior' ? 'Mes Anterior' : 'Mes Seleccionado';
+    return { todos: false, desde, hasta, etiqueta: `${prefijo} (${nombre})`, sufijo: `${mes + 1}_${anio}` };
+  }
+  if (tipo === 'rango') {
+    if (!opciones.desde || !opciones.hasta) {
+      return { todos: false, desde: null, hasta: null, etiqueta: 'Rango sin definir', sufijo: 'Rango', incompleto: true };
+    }
+    const desde = inicioDeDia(new Date(`${opciones.desde}T00:00:00`));
+    const hasta = finDeDia(new Date(`${opciones.hasta}T00:00:00`));
+    return {
+      todos: false, desde, hasta,
+      etiqueta: `Del ${desde.toLocaleDateString()} al ${hasta.toLocaleDateString()}`,
+      sufijo: `${opciones.desde}_a_${opciones.hasta}`
+    };
+  }
+  return { todos: true, desde: null, hasta: null, etiqueta: 'Historial Completo', sufijo: 'Historial' };
 };
 
 const filtrarPorPeriodo = (lista, periodo) => {
   if (periodo.todos) return lista;
+  if (!periodo.desde || !periodo.hasta) return [];
   return lista.filter(r => {
     const d = new Date(r.fecha_registro);
-    return d.getMonth() === periodo.mes && d.getFullYear() === periodo.anio;
+    return d >= periodo.desde && d <= periodo.hasta;
   });
 };
 
@@ -240,6 +298,8 @@ const siguienteLectura = (actual, { min, max, decimales }) => {
   return Number(valor.toFixed(decimales));
 };
 
+const API_BASE = 'https://ecotrack-server-v1.onrender.com';
+
 // ==========================================
 // APP
 // ==========================================
@@ -249,7 +309,7 @@ function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [hasCompany, setHasCompany] = useState(false);
-  const [userRol, setUserRol] = useState('user');
+  const [userRol, setUserRol] = useState('user'); // 'user' | 'admin' | 'superadmin'
   const [userData, setUserData] = useState({ nombre: '' });
   const [companyData, setCompanyData] = useState({ id: null, nombreComercial: '', rfc: '', ciudad: '' });
   const [empresasDisponibles, setEmpresasDisponibles] = useState([]);
@@ -258,11 +318,24 @@ function App() {
   const [nuevaEmpresa, setNuevaEmpresa] = useState({ nombreComercial: '', rfc: '', ciudad: '' });
   const [creandoEmpresa, setCreandoEmpresa] = useState(false);
   const [formData, setFormData] = useState({ nombre: '', correo: '', password: '' });
+  const [empresasParaRegistro, setEmpresasParaRegistro] = useState([]);
+  const [empresaIdRegistro, setEmpresaIdRegistro] = useState('');
   const [registros, setRegistros] = useState([]);
   const registrosRef = useRef([]);
   const datosListosRef = useRef(false);
   const [tipoReporte, setTipoReporte] = useState('actual');
   const [mesPersonalizado, setMesPersonalizado] = useState(mesActualTexto());
+  const [rangoDesde, setRangoDesde] = useState(fechaTexto());
+  const [rangoHasta, setRangoHasta] = useState(fechaTexto());
+
+  // Panel global (super admin)
+  const [empresasGlobal, setEmpresasGlobal] = useState([]);
+  const [cargandoGlobal, setCargandoGlobal] = useState(false);
+
+  // Usuarios de la empresa (admin de empresa / super admin dentro de una empresa)
+  const [mostrarUsuarios, setMostrarUsuarios] = useState(false);
+  const [usuariosEmpresa, setUsuariosEmpresa] = useState([]);
+  const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
 
   const [luz, setLuz] = useState({ actual: '' });
   const [agua, setAgua] = useState({ actual: '' });
@@ -277,7 +350,7 @@ function App() {
   ]);
   const [alerta, setAlerta] = useState({ mostrar: false, mensaje: '', tipo: 'error' });
 
-  const periodo = obtenerPeriodo(tipoReporte, mesPersonalizado);
+  const periodo = obtenerPeriodo(tipoReporte, { mesPersonalizado, desde: rangoDesde, hasta: rangoHasta });
 
   const mostrarAlerta = (mensaje, tipo = 'error') => {
     setAlerta({ mostrar: true, mensaje, tipo });
@@ -289,7 +362,7 @@ function App() {
   const cargarDatos = async () => {
     if (!companyData.id) return;
     try {
-      const res = await fetch(`https://ecotrack-server-v1.onrender.com/api/registros?empresa_id=${companyData.id}`);
+      const res = await fetch(`${API_BASE}/api/registros?empresa_id=${companyData.id}`);
       const data = await res.json();
       if (Array.isArray(data)) {
         registrosRef.current = data;
@@ -301,16 +374,57 @@ function App() {
     }
   };
 
-  const cargarEmpresas = async () => {
+  // Lista pública (usada en el formulario de registro para elegir empresa)
+  const cargarEmpresasParaRegistro = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/empresas`);
+      const data = await res.json();
+      if (Array.isArray(data)) setEmpresasParaRegistro(data);
+    } catch (error) {
+      console.error("Error cargando empresas para registro:", error);
+    }
+  };
+
+  // Admin de empresa: solo su empresa + sus sucursales
+  const cargarEmpresasPropias = async () => {
+    if (!companyData.id) return;
     setCargandoEmpresas(true);
     try {
-      const res = await fetch('https://ecotrack-server-v1.onrender.com/api/empresas');
+      const res = await fetch(`${API_BASE}/api/empresas/mias?empresa_id=${companyData.id}`);
       const data = await res.json();
       if (Array.isArray(data)) setEmpresasDisponibles(data);
     } catch (error) {
-      console.error("Error cargando empresas:", error);
+      console.error("Error cargando empresas propias:", error);
     } finally {
       setCargandoEmpresas(false);
+    }
+  };
+
+  // Super admin: todas las empresas con sus totales
+  const cargarResumenGlobal = async () => {
+    setCargandoGlobal(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/global/empresas`);
+      const data = await res.json();
+      if (Array.isArray(data)) setEmpresasGlobal(data);
+    } catch (error) {
+      console.error("Error cargando panel global:", error);
+    } finally {
+      setCargandoGlobal(false);
+    }
+  };
+
+  const cargarUsuariosEmpresa = async () => {
+    if (!companyData.id) return;
+    setCargandoUsuarios(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/usuarios?empresa_id=${companyData.id}&incluir_sucursales=true`);
+      const data = await res.json();
+      if (Array.isArray(data)) setUsuariosEmpresa(data);
+    } catch (error) {
+      console.error("Error cargando usuarios de la empresa:", error);
+    } finally {
+      setCargandoUsuarios(false);
     }
   };
 
@@ -323,8 +437,14 @@ function App() {
   }, [isLoggedIn, hasCompany, companyData.id]);
 
   useEffect(() => {
-    if (isLoggedIn && !hasCompany) cargarEmpresas();
-  }, [isLoggedIn, hasCompany]);
+    if (!isLoggedIn || hasCompany) return;
+    if (userRol === 'superadmin') cargarResumenGlobal();
+    else if (userRol === 'admin') cargarEmpresasPropias();
+  }, [isLoggedIn, hasCompany, userRol, companyData.id]);
+
+  useEffect(() => {
+    if (isRegistering) cargarEmpresasParaRegistro();
+  }, [isRegistering]);
 
   // Simulación continua de luz, agua y residuos
   useEffect(() => {
@@ -351,7 +471,7 @@ function App() {
           lectura[campo] = siguienteLectura(filaHoy ? filaHoy[campo] : null, LIMITES_SIMULACION[campo]);
         });
 
-        await fetch('https://ecotrack-server-v1.onrender.com/api/registros', {
+        await fetch(`${API_BASE}/api/registros`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...lectura, empresa_id: companyData.id, origen: 'simulacion' })
@@ -385,6 +505,9 @@ function App() {
     setCompanyData({ id: null, nombreComercial: '', rfc: '', ciudad: '' });
     setMostrarFormNuevaEmpresa(false);
     setNuevaEmpresa({ nombreComercial: '', rfc: '', ciudad: '' });
+    setMostrarUsuarios(false);
+    setUsuariosEmpresa([]);
+    setEmpresasGlobal([]);
   };
 
   const handleCambiarEmpresa = () => {
@@ -392,6 +515,8 @@ function App() {
     setRegistros([]);
     setEditingRowId(null);
     setEditRowData({});
+    setMostrarUsuarios(false);
+    setUsuariosEmpresa([]);
   };
 
   const handleCrearEmpresa = async () => {
@@ -399,19 +524,24 @@ function App() {
     if (!nombreValido) return mostrarAlerta("Ingresa el nombre comercial de la nueva empresa.", 'error');
     setCreandoEmpresa(true);
     try {
-      const res = await fetch('https://ecotrack-server-v1.onrender.com/api/empresas', {
+      const res = await fetch(`${API_BASE}/api/empresas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombreComercial: nombreValido,
           rfc: nuevaEmpresa.rfc.trim(),
-          ciudad: nuevaEmpresa.ciudad.trim()
+          ciudad: nuevaEmpresa.ciudad.trim(),
+          empresaPadreId: userRol === 'admin' ? companyData.id : null
         })
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        mostrarAlerta(`Empresa "${data.empresa.nombre_comercial}" creada correctamente.`, 'success');
-        setEmpresasDisponibles(prev => [...prev, data.empresa]);
+        mostrarAlerta(`"${data.empresa.nombre_comercial}" creada correctamente.`, 'success');
+        if (userRol === 'superadmin') {
+          setEmpresasGlobal(prev => [...prev, { ...data.empresa, total_usuarios: 0, total_registros: 0, ultimo_registro: null }]);
+        } else {
+          setEmpresasDisponibles(prev => [...prev, data.empresa]);
+        }
         setNuevaEmpresa({ nombreComercial: '', rfc: '', ciudad: '' });
         setMostrarFormNuevaEmpresa(false);
       } else {
@@ -449,11 +579,11 @@ function App() {
       } else if (textoGuardado.includes('registro') || textoGuardado.includes('cuenta') || textoGuardado.includes('crear cuenta')) {
         respuestaBot = 'Puedes crear una cuenta personal haciendo clic en el enlace "¿No tienes cuenta? Regístrate aquí" debajo del botón de Entrar.';
       } else if (textoGuardado.includes('empresa')) {
-        respuestaBot = 'Al iniciar sesión puedes elegir la empresa con la que quieres trabajar, o crear una nueva con el botón "+ Agregar nueva empresa" en esa misma pantalla.';
+        respuestaBot = 'Al iniciar sesión puedes elegir la empresa (o sucursal) con la que quieres trabajar, o crear una nueva con el botón correspondiente en esa misma pantalla.';
       } else if (textoGuardado.includes('sensor')) {
         respuestaBot = 'Los sensores de luz y agua envían sus lecturas automáticamente y el panel se actualiza solo, sin que tengas que hacer nada.';
       } else if (textoGuardado.includes('pdf') || textoGuardado.includes('reporte') || textoGuardado.includes('excel') || textoGuardado.includes('csv')) {
-        respuestaBot = 'Puedes descargar tu reporte en PDF, CSV o Excel desde los botones en la parte superior del dashboard. Elige el mes actual, el anterior, un mes específico o el historial completo.';
+        respuestaBot = 'Puedes descargar tu reporte en PDF, CSV o Excel desde los botones en la parte superior del dashboard, eligiendo el periodo exacto que necesites: un día, varios días, una semana, un mes o un rango de fechas personalizado.';
       } else if (textoGuardado.includes('gracias')) {
         respuestaBot = '¡Con gusto! Si te surge otra duda, aquí estaré. 🍃';
       } else if (textoGuardado.includes('qué es') || textoGuardado.includes('ecotrack') || textoGuardado.includes('funciona')) {
@@ -487,6 +617,16 @@ function App() {
     if (tipoReporte === 'personalizado' && !/^\d{4}-\d{2}$/.test(mesPersonalizado || '')) {
       mostrarAlerta("Selecciona el mes que quieres descargar.", 'error');
       return false;
+    }
+    if (tipoReporte === 'rango') {
+      if (!rangoDesde || !rangoHasta) {
+        mostrarAlerta("Selecciona la fecha de inicio y de fin del rango.", 'error');
+        return false;
+      }
+      if (new Date(rangoDesde) > new Date(rangoHasta)) {
+        mostrarAlerta("La fecha de inicio no puede ser posterior a la fecha de fin.", 'error');
+        return false;
+      }
     }
     return true;
   };
@@ -775,6 +915,20 @@ function App() {
               <input type="text" placeholder="Tu nombre completo" style={loginInputStyle}
                 onChange={(e) => setFormData({ ...formData, nombre: e.target.value })} />
             )}
+            {isRegistering && (
+              <select
+                style={{ ...loginInputStyle, cursor: 'pointer' }}
+                value={empresaIdRegistro}
+                onChange={(e) => setEmpresaIdRegistro(e.target.value)}
+              >
+                <option value="">Selecciona tu empresa...</option>
+                {empresasParaRegistro.map(emp => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}
+                  </option>
+                ))}
+              </select>
+            )}
             <input type="email" placeholder="Correo electrónico" style={loginInputStyle}
               onChange={(e) => setFormData({ ...formData, correo: e.target.value })} />
             <input type="password" placeholder="Contraseña (mínimo 6 caracteres)" style={loginInputStyle}
@@ -797,19 +951,21 @@ function App() {
                 if (!/^[a-zA-Z\u00e1\u00e9\u00ed\u00f3\u00fa\u00c1\u00c9\u00cd\u00d3\u00da\u00f1\u00d1\s]+$/.test(nombreValido)) {
                   return mostrarAlerta("El nombre únicamente acepta letras y espacios.", 'error');
                 }
+                if (!empresaIdRegistro) return mostrarAlerta("Selecciona la empresa a la que perteneces.", 'error');
               }
 
               setIsLoggingIn(true);
               const url = isRegistering ? 'registro' : 'login';
 
               try {
-                const res = await fetch(`https://ecotrack-server-v1.onrender.com/api/${url}`, {
+                const res = await fetch(`${API_BASE}/api/${url}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
                     nombre: formData.nombre.trim(),
                     correo: correoValido.toLowerCase(),
-                    password: passwordValida
+                    password: passwordValida,
+                    empresaId: isRegistering ? empresaIdRegistro : undefined
                   })
                 });
                 const data = await res.json();
@@ -818,13 +974,22 @@ function App() {
                   if (isRegistering) {
                     mostrarAlerta("Cuenta creada con éxito. Ya puedes iniciar sesión.", 'success');
                     setIsRegistering(false);
+                    setEmpresaIdRegistro('');
                   } else {
-                    const rolReal = data.rol === 'admin' ? 'admin' : 'user';
+                    const rolReal = data.rol === 'superadmin' ? 'superadmin' : data.rol === 'admin' ? 'admin' : 'user';
                     setUserRol(rolReal);
                     setIsLoggedIn(true);
                     setUserData({ nombre: data.nombre || 'Usuario' });
 
-                    if (rolReal === 'admin') {
+                    if (rolReal === 'superadmin') {
+                      setHasCompany(false);
+                    } else if (rolReal === 'admin') {
+                      setCompanyData({
+                        id: data.empresa_id || null,
+                        nombreComercial: data.nombre_comercial || 'Empresa',
+                        rfc: data.rfc,
+                        ciudad: data.ciudad
+                      });
                       setHasCompany(false);
                     } else {
                       setCompanyData({
@@ -934,7 +1099,95 @@ function App() {
   }
 
   // ==========================================
-  // VISTA 2: SELECCIÓN DE EMPRESA
+  // VISTA 2A: PANEL GLOBAL (SOLO SUPER ADMIN)
+  // ==========================================
+  if (isLoggedIn && !hasCompany && userRol === 'superadmin') {
+    return (
+      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '40px 20px', boxSizing: 'border-box', backgroundColor: '#0f172a', background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' }}>
+        {renderEcoAlerta()}
+        <div style={{ ...cardStyle, width: '100%', maxWidth: '960px', boxSizing: 'border-box', backgroundColor: '#fff', border: `3px solid #334155` }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+            <h2 style={{ color: '#1e293b', fontWeight: 'bold', fontSize: '26px', margin: 0 }}>🌐 Panel Global — Super Admin</h2>
+            <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cerrar Sesión</button>
+          </div>
+          <p style={{ color: '#4b5563', fontSize: '14px', marginBottom: '20px' }}>
+            Hola, {userData.nombre}. Desde aquí puedes ver todas las empresas y sucursales registradas en EcoTrack, sin pertenecer a ninguna en particular.
+          </p>
+
+          {cargandoGlobal ? (
+            <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando panel global...</p>
+          ) : (
+            <div style={{ width: '100%', overflowX: 'auto', marginBottom: '20px' }}>
+              <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'center' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left' }}>Empresa</th>
+                    <th style={{ padding: '12px' }}>Usuarios</th>
+                    <th style={{ padding: '12px' }}>Registros</th>
+                    <th style={{ padding: '12px' }}>Último registro</th>
+                    <th style={{ padding: '12px' }}>Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {empresasGlobal.length === 0 ? (
+                    <tr><td colSpan={5} style={{ padding: '20px', color: '#6b7280', fontWeight: 'bold' }}>No hay empresas registradas todavía.</td></tr>
+                  ) : empresasGlobal.map(emp => (
+                    <tr key={emp.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', textAlign: 'left', fontWeight: 'bold', color: '#111827' }}>
+                        {emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}
+                        {emp.ciudad && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'normal' }}>{emp.ciudad}</div>}
+                      </td>
+                      <td style={{ padding: '12px', fontWeight: 'bold', color: colors.aguaText }}>{emp.total_usuarios}</td>
+                      <td style={{ padding: '12px', fontWeight: 'bold', color: colors.organicosText }}>{emp.total_registros}</td>
+                      <td style={{ padding: '12px', fontSize: '13px', color: '#4b5563' }}>{emp.ultimo_registro ? formatearFecha(emp.ultimo_registro) : '—'}</td>
+                      <td style={{ padding: '12px' }}>
+                        <button
+                          onClick={() => {
+                            setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad });
+                            setHasCompany(true);
+                          }}
+                          style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                        >
+                          Entrar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {mostrarFormNuevaEmpresa ? (
+            <div style={{ padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
+              <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                value={nuevaEmpresa.nombreComercial}
+                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
+              <input type="text" placeholder="RFC (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                value={nuevaEmpresa.rfc}
+                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
+              <input type="text" placeholder="Ciudad (opcional)" style={{ ...loginInputStyle, marginBottom: '18px' }}
+                value={nuevaEmpresa.ciudad}
+                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
+                  {creandoEmpresa ? 'Creando...' : '✔️ Guardar Empresa'}
+                </button>
+                <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ padding: '14px', background: '#fff', color: '#334155', border: '3px dashed #334155', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%' }}>
+              ➕ Registrar nueva empresa
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // VISTA 2B: SELECCIÓN DE EMPRESA / SUCURSAL (ADMIN DE EMPRESA)
   // ==========================================
   if (isLoggedIn && !hasCompany) {
     return (
@@ -945,14 +1198,14 @@ function App() {
           <div style={{ marginBottom: '25px', fontWeight: 'bold', color: userRol === 'admin' ? '#ef4444' : colors.aguaText, fontSize: '16px', backgroundColor: userRol === 'admin' ? '#fee2e2' : '#e0f2fe', padding: '10px', borderRadius: '10px', display: 'inline-block' }}>
             Nivel de Acceso Asignado: {userRol.toUpperCase()}
           </div>
-          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '30px' }}>Selecciona la entidad o sucursal correspondiente para comenzar a gestionar los datos de consumo.</p>
+          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '30px' }}>Selecciona tu empresa o sucursal correspondiente para comenzar a gestionar los datos de consumo.</p>
 
           {cargandoEmpresas ? (
             <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando empresas...</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
               {empresasDisponibles.length === 0 ? (
-                <p style={{ color: '#6b7280', fontWeight: 'bold', fontSize: '14px' }}>No hay empresas registradas todavía.</p>
+                <p style={{ color: '#6b7280', fontWeight: 'bold', fontSize: '14px' }}>No hay empresas asignadas a tu cuenta todavía.</p>
               ) : (
                 empresasDisponibles.map((empresa) => (
                   <button
@@ -963,7 +1216,7 @@ function App() {
                     }}
                     style={{ padding: '18px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '17px', boxShadow: '0 5px 10px rgba(0,0,0,0.1)' }}
                   >
-                    🏢 Ingresar a {empresa.nombre_comercial}
+                    🏢 {empresa.empresa_padre_id ? `Sucursal: ${empresa.nombre_comercial}` : `Ingresar a ${empresa.nombre_comercial}`}
                   </button>
                 ))
               )}
@@ -972,8 +1225,8 @@ function App() {
 
           {mostrarFormNuevaEmpresa ? (
             <div style={{ marginTop: '10px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-              <label style={{ fontWeight: 'bold', color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Nombre comercial *</label>
-              <input type="text" placeholder="Ej. Recicladora del Norte" style={{ ...loginInputStyle, marginBottom: '12px' }}
+              <label style={{ fontWeight: 'bold', color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Nombre de la sucursal *</label>
+              <input type="text" placeholder="Ej. Sucursal Centro" style={{ ...loginInputStyle, marginBottom: '12px' }}
                 value={nuevaEmpresa.nombreComercial}
                 onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
 
@@ -989,16 +1242,22 @@ function App() {
 
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: creandoEmpresa ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: creandoEmpresa ? 'not-allowed' : 'pointer', fontWeight: 'bold', fontSize: '14px' }}>
-                  {creandoEmpresa ? 'Creando...' : '✔️ Guardar Empresa'}
+                  {creandoEmpresa ? 'Creando...' : '✔️ Guardar Sucursal'}
                 </button>
                 <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>Cancelar</button>
               </div>
             </div>
           ) : (
-            <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ padding: '16px', background: '#fff', color: colors.primary, border: `3px dashed ${colors.primary}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '15px' }}>
-              ➕ Agregar nueva empresa
-            </button>
+            userRol === 'admin' && (
+              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ padding: '16px', background: '#fff', color: colors.primary, border: `3px dashed ${colors.primary}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '15px' }}>
+                ➕ Agregar nueva sucursal
+              </button>
+            )
           )}
+
+          <div style={{ marginTop: '20px' }}>
+            <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', textDecoration: 'underline', fontSize: '14px' }}>Cerrar sesión</button>
+          </div>
         </div>
       </div>
     );
@@ -1038,7 +1297,12 @@ function App() {
             <div style={{ fontWeight: 'bold', color: '#111827', fontSize: '16px' }}>{userData.nombre}</div>
             <div style={{ fontSize: '13px', color: colors.primary, fontWeight: 'bold' }}>📍 {companyData.nombreComercial} (Panel de Control)</div>
           </div>
-          <button onClick={handleCambiarEmpresa} style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(3, 105, 161, 0.3)' }}>🔄 Cambiar Empresa</button>
+          {userRol === 'superadmin' && (
+            <button onClick={() => { setHasCompany(false); setMostrarUsuarios(false); }} style={{ background: '#334155', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>⬅ Panel Global</button>
+          )}
+          {userRol === 'admin' && (
+            <button onClick={handleCambiarEmpresa} style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(3, 105, 161, 0.3)' }}>🔄 Cambiar Sucursal</button>
+          )}
           <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(239, 68, 68, 0.3)' }}>Cerrar Sesión</button>
         </div>
       </header>
@@ -1056,9 +1320,16 @@ function App() {
               onChange={(e) => setTipoReporte(e.target.value)}
               style={estiloSelectorReporte}
             >
+              <option value="hoy">Reporte: Hoy</option>
+              <option value="ayer">Reporte: Ayer</option>
+              <option value="ultimos2">Reporte: Últimos 2 días</option>
+              <option value="ultimos3">Reporte: Últimos 3 días</option>
+              <option value="semana">Reporte: Esta Semana</option>
+              <option value="semana_anterior">Reporte: Semana Anterior</option>
               <option value="actual">Reporte: Mes Actual</option>
               <option value="anterior">Reporte: Mes Anterior</option>
               <option value="personalizado">Reporte: Elegir mes...</option>
+              <option value="rango">Reporte: Rango de fechas...</option>
               <option value="todos">Reporte: Historial Completo</option>
             </select>
             {tipoReporte === 'personalizado' && (
@@ -1069,6 +1340,13 @@ function App() {
                 onChange={(e) => setMesPersonalizado(e.target.value)}
                 style={estiloSelectorReporte}
               />
+            )}
+            {tipoReporte === 'rango' && (
+              <>
+                <input type="date" value={rangoDesde} max={fechaTexto()} onChange={(e) => setRangoDesde(e.target.value)} style={estiloSelectorReporte} />
+                <span style={{ fontWeight: 'bold', color: '#6b7280' }}>a</span>
+                <input type="date" value={rangoHasta} max={fechaTexto()} onChange={(e) => setRangoHasta(e.target.value)} style={estiloSelectorReporte} />
+              </>
             )}
             <button onClick={generarReportePDF} style={{ padding: '14px 24px', background: '#0f766e', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.15)', fontSize: '14px' }}>
               🖨️ Descargar Reporte PDF
@@ -1081,6 +1359,60 @@ function App() {
             </button>
           </div>
         </div>
+
+        {(userRol === 'admin' || userRol === 'superadmin') && (
+          <div style={{ ...cardStyle, marginBottom: '35px', backgroundColor: '#fff', border: `2px solid ${colors.aguaText}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <h3 style={{ margin: 0, color: colors.aguaText, fontWeight: 'bold', fontSize: '20px' }}>👥 Usuarios de esta empresa</h3>
+              <button
+                onClick={() => {
+                  const nuevoEstado = !mostrarUsuarios;
+                  setMostrarUsuarios(nuevoEstado);
+                  if (nuevoEstado) cargarUsuariosEmpresa();
+                }}
+                style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+              >
+                {mostrarUsuarios ? 'Ocultar' : 'Ver usuarios'}
+              </button>
+            </div>
+
+            {mostrarUsuarios && (
+              <div style={{ marginTop: '18px', width: '100%', overflowX: 'auto' }}>
+                {cargandoUsuarios ? (
+                  <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando usuarios...</p>
+                ) : (
+                  <>
+                    <p style={{ fontWeight: 'bold', color: '#111827', marginBottom: '10px' }}>
+                      Total: {usuariosEmpresa.length} usuario(s) normal(es) registrado(s) en esta empresa y sus sucursales.
+                    </p>
+                    <table style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'center' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f3f4f6', fontSize: '13px', borderBottom: '2px solid #d1d5db' }}>
+                          <th style={{ padding: '10px', textAlign: 'left' }}>Nombre</th>
+                          <th style={{ padding: '10px', textAlign: 'left' }}>Correo</th>
+                          <th style={{ padding: '10px' }}>Empresa / Sucursal</th>
+                          <th style={{ padding: '10px' }}>Registrado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {usuariosEmpresa.length === 0 ? (
+                          <tr><td colSpan={4} style={{ padding: '15px', color: '#6b7280' }}>Aún no hay usuarios registrados.</td></tr>
+                        ) : usuariosEmpresa.map(u => (
+                          <tr key={u.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                            <td style={{ padding: '10px', textAlign: 'left', fontWeight: 'bold' }}>{u.nombre}</td>
+                            <td style={{ padding: '10px', textAlign: 'left' }}>{u.correo}</td>
+                            <td style={{ padding: '10px', fontSize: '13px' }}>{u.nombre_comercial || '—'}</td>
+                            <td style={{ padding: '10px', fontSize: '13px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div style={{ ...cardStyle, marginBottom: '35px', backgroundColor: '#fff', border: '1px solid #e5e7eb' }}>
           <h3 style={{ marginTop: 0, color: '#111827', fontWeight: 'bold', fontSize: '20px', marginBottom: '20px' }}>⚡ Captura de Nuevos Consumos</h3>
@@ -1115,7 +1447,7 @@ function App() {
                 }
 
                 try {
-                  const res = await fetch('https://ecotrack-server-v1.onrender.com/api/registros', {
+                  const res = await fetch(`${API_BASE}/api/registros`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ luz: Number(lStr), agua: Number(aStr), organicos: Number(oStr), inorganicos: Number(iStr), otros: Number(otStr), empresa_id: companyData.id })
@@ -1154,15 +1486,16 @@ function App() {
                   <th style={{ padding: '15px', fontWeight: 'bold', color: colors.organicosText }}>Orgánicos (kg)</th>
                   <th style={{ padding: '15px', fontWeight: 'bold', color: colors.inorganicosText }}>Inorgánicos (kg)</th>
                   <th style={{ padding: '15px', fontWeight: 'bold', color: colors.otrosText }}>Otros (kg)</th>
-                  {userRol === 'admin' && <th style={{ padding: '15px', fontWeight: 'bold' }}>Acciones</th>}
+                  {(userRol === 'admin' || userRol === 'superadmin') && <th style={{ padding: '15px', fontWeight: 'bold' }}>Acciones</th>}
                 </tr>
               </thead>
               <tbody>
                 {registros.length === 0 ? (
-                  <tr><td colSpan={userRol === 'admin' ? 7 : 6} style={{ padding: '30px', color: '#6b7280', fontSize: '16px', fontWeight: 'bold' }}>No hay registros disponibles en la base de datos.</td></tr>
+                  <tr><td colSpan={(userRol === 'admin' || userRol === 'superadmin') ? 7 : 6} style={{ padding: '30px', color: '#6b7280', fontSize: '16px', fontWeight: 'bold' }}>No hay registros disponibles en la base de datos.</td></tr>
                 ) : (
                   registros.map((row) => {
-                    const isEditing = userRol === 'admin' && editingRowId === row.id;
+                    const esAdmin = userRol === 'admin' || userRol === 'superadmin';
+                    const isEditing = esAdmin && editingRowId === row.id;
                     const idRegistro = row.id;
 
                     return (
@@ -1189,7 +1522,7 @@ function App() {
                           </td>
                         ))}
 
-                        {userRol === 'admin' && (
+                        {esAdmin && (
                           <td style={{ padding: '15px', display: 'flex', gap: '10px', justifyContent: 'center', alignItems: 'center' }}>
                             {isEditing ? (
                               <>
@@ -1206,7 +1539,7 @@ function App() {
                                   }
 
                                   try {
-                                    const res = await fetch(`https://ecotrack-server-v1.onrender.com/api/registros/${idRegistro}`, {
+                                    const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, {
                                       method: 'PUT',
                                       headers: { 'Content-Type': 'application/json' },
                                       body: JSON.stringify({ luz: Number(elStr), agua: Number(eaStr), organicos: Number(eoStr), inorganicos: Number(eiStr), otros: Number(eotStr) })
@@ -1234,7 +1567,7 @@ function App() {
                                 <button onClick={async () => {
                                   if (window.confirm("¿Estás seguro de eliminar este registro histórico? Esta acción es irreversible.")) {
                                     try {
-                                      const res = await fetch(`https://ecotrack-server-v1.onrender.com/api/registros/${idRegistro}`, { method: 'DELETE' });
+                                      const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, { method: 'DELETE' });
                                       if (res.ok) {
                                         mostrarAlerta("Registro eliminado de la base de datos.", 'success');
                                         cargarDatos();
