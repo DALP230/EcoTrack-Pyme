@@ -26,6 +26,9 @@ const colors = {
   loginInputBlue: '#0369a1'
 };
 
+const CAMPOS_DEFECTO = { luz: true, agua: true, organicos: true, inorganicos: true, otros: true };
+const API_BASE = 'https://ecotrack-server-v1.onrender.com';
+
 // ==========================================
 // UTILIDADES DE PERIODO Y TOTALES
 // ==========================================
@@ -179,19 +182,23 @@ function GraficaAgua({ datos }) {
 }
 
 // Residuos: pastel con el total del periodo + barras apiladas con la evolución diaria
-function GraficaResiduos({ registros, periodo }) {
+function GraficaResiduos({ registros, periodo, camposHabilitados }) {
   const [vista, setVista] = useState('total');
 
-  const tieneResiduos = (r) => [r.organicos, r.inorganicos, r.otros].some(v => v !== null && v !== undefined);
+  const tieneResiduos = (r) => [
+    camposHabilitados.organicos && r.organicos,
+    camposHabilitados.inorganicos && r.inorganicos,
+    camposHabilitados.otros && r.otros
+  ].some(v => v !== null && v !== undefined && v !== false);
 
   const conResiduosPeriodo = filtrarPorPeriodo(registros, periodo).filter(tieneResiduos);
   const totales = sumarRegistros(conResiduosPeriodo);
 
   const pieDataRaw = [
-    { name: 'Orgánicos', value: Number(totales.organicos.toFixed(2)) },
-    { name: 'Inorgánicos', value: Number(totales.inorganicos.toFixed(2)) },
-    { name: 'Otros', value: Number(totales.otros.toFixed(2)) },
-  ].filter(d => d.value > 0);
+    camposHabilitados.organicos && { name: 'Orgánicos', value: Number(totales.organicos.toFixed(2)) },
+    camposHabilitados.inorganicos && { name: 'Inorgánicos', value: Number(totales.inorganicos.toFixed(2)) },
+    camposHabilitados.otros && { name: 'Otros', value: Number(totales.otros.toFixed(2)) },
+  ].filter(d => d && d.value > 0);
   const datosGraficoPastel = pieDataRaw.length > 0 ? pieDataRaw : [{ name: 'Sin datos', value: 1 }];
   const coloresMapa = { 'Orgánicos': colors.organicos, 'Inorgánicos': colors.inorganicos, 'Otros': colors.otros };
 
@@ -219,6 +226,10 @@ function GraficaResiduos({ registros, periodo }) {
     backgroundColor: activa ? colors.organicos : '#fff',
     color: activa ? '#fff' : colors.organicosText
   });
+
+  if (!camposHabilitados.organicos && !camposHabilitados.inorganicos && !camposHabilitados.otros) {
+    return null;
+  }
 
   return (
     <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.organicos}`, flex: '1 1 300px' }}>
@@ -251,9 +262,9 @@ function GraficaResiduos({ registros, periodo }) {
               <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
               <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} formatter={(value) => `${Number(value).toFixed(2)} kg`} />
               <Legend wrapperStyle={{ fontWeight: 'bold' }} />
-              <Bar dataKey="organicos" name="Orgánicos" stackId="res" fill={colors.organicos} />
-              <Bar dataKey="inorganicos" name="Inorgánicos" stackId="res" fill={colors.inorganicos} />
-              <Bar dataKey="otros" name="Otros" stackId="res" fill={colors.otros} radius={[6, 6, 0, 0]} />
+              {camposHabilitados.organicos && <Bar dataKey="organicos" name="Orgánicos" stackId="res" fill={colors.organicos} />}
+              {camposHabilitados.inorganicos && <Bar dataKey="inorganicos" name="Inorgánicos" stackId="res" fill={colors.inorganicos} />}
+              {camposHabilitados.otros && <Bar dataKey="otros" name="Otros" stackId="res" fill={colors.otros} radius={[6, 6, 0, 0]} />}
             </BarChart>
           )}
         </ResponsiveContainer>
@@ -274,7 +285,6 @@ const INTERVALO_SIMULACION_MS = MODO_DEMO ? 10000 : 90000;
 
 const obtenerFechaHoy = () => new Date().toISOString().slice(0, 10);
 
-// Rangos tomados del historial para que lo simulado sea coherente
 const LIMITES_SIMULACION = {
   luz: { min: 18, max: 55, decimales: 3 },
   agua: { min: 0.3, max: 1.6, decimales: 3 },
@@ -298,8 +308,6 @@ const siguienteLectura = (actual, { min, max, decimales }) => {
   return Number(valor.toFixed(decimales));
 };
 
-const API_BASE = 'https://ecotrack-server-v1.onrender.com';
-
 // ==========================================
 // APP
 // ==========================================
@@ -310,8 +318,9 @@ function App() {
 
   const [hasCompany, setHasCompany] = useState(false);
   const [userRol, setUserRol] = useState('user'); // 'user' | 'admin' | 'superadmin'
+  const [estadoAcceso, setEstadoAcceso] = useState('aprobado'); // 'aprobado' | 'pendiente' | 'rechazado'
   const [userData, setUserData] = useState({ nombre: '' });
-  const [companyData, setCompanyData] = useState({ id: null, nombreComercial: '', rfc: '', ciudad: '' });
+  const [companyData, setCompanyData] = useState({ id: null, nombreComercial: '', rfc: '', ciudad: '', camposHabilitados: CAMPOS_DEFECTO });
   const [empresasDisponibles, setEmpresasDisponibles] = useState([]);
   const [cargandoEmpresas, setCargandoEmpresas] = useState(false);
   const [mostrarFormNuevaEmpresa, setMostrarFormNuevaEmpresa] = useState(false);
@@ -331,11 +340,25 @@ function App() {
   // Panel global (super admin)
   const [empresasGlobal, setEmpresasGlobal] = useState([]);
   const [cargandoGlobal, setCargandoGlobal] = useState(false);
+  const [formCrearAdmin, setFormCrearAdmin] = useState({ empresaId: '', nombre: '', correo: '', password: '' });
+  const [creandoAdmin, setCreandoAdmin] = useState(false);
+  const [mostrarFormCrearAdmin, setMostrarFormCrearAdmin] = useState(false);
 
-  // Usuarios de la empresa (admin de empresa / super admin dentro de una empresa)
+  // Usuarios de la empresa
   const [mostrarUsuarios, setMostrarUsuarios] = useState(false);
   const [usuariosEmpresa, setUsuariosEmpresa] = useState([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
+
+  // Solicitudes de acceso pendientes
+  const [mostrarPendientes, setMostrarPendientes] = useState(false);
+  const [usuariosPendientes, setUsuariosPendientes] = useState([]);
+  const [cargandoPendientes, setCargandoPendientes] = useState(false);
+
+  // Configuración de la empresa (renombrar + campos habilitados)
+  const [mostrarConfigEmpresa, setMostrarConfigEmpresa] = useState(false);
+  const [datosEdicionEmpresa, setDatosEdicionEmpresa] = useState({ nombreComercial: '', rfc: '', ciudad: '' });
+  const [camposEdicion, setCamposEdicion] = useState(CAMPOS_DEFECTO);
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
 
   const [luz, setLuz] = useState({ actual: '' });
   const [agua, setAgua] = useState({ actual: '' });
@@ -351,6 +374,7 @@ function App() {
   const [alerta, setAlerta] = useState({ mostrar: false, mensaje: '', tipo: 'error' });
 
   const periodo = obtenerPeriodo(tipoReporte, { mesPersonalizado, desde: rangoDesde, hasta: rangoHasta });
+  const camposHabilitados = { ...CAMPOS_DEFECTO, ...(companyData.camposHabilitados || {}) };
 
   const mostrarAlerta = (mensaje, tipo = 'error') => {
     setAlerta({ mostrar: true, mensaje, tipo });
@@ -374,7 +398,6 @@ function App() {
     }
   };
 
-  // Lista pública (usada en el formulario de registro para elegir empresa)
   const cargarEmpresasParaRegistro = async () => {
     try {
       const res = await fetch(`${API_BASE}/api/empresas`);
@@ -385,7 +408,6 @@ function App() {
     }
   };
 
-  // Admin de empresa: solo su empresa + sus sucursales
   const cargarEmpresasPropias = async () => {
     if (!companyData.id) return;
     setCargandoEmpresas(true);
@@ -400,7 +422,6 @@ function App() {
     }
   };
 
-  // Super admin: todas las empresas con sus totales
   const cargarResumenGlobal = async () => {
     setCargandoGlobal(true);
     try {
@@ -428,6 +449,44 @@ function App() {
     }
   };
 
+  const cargarPendientes = async () => {
+    if (!companyData.id) return;
+    setCargandoPendientes(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/usuarios/pendientes?empresa_id=${companyData.id}&incluir_sucursales=true`);
+      const data = await res.json();
+      if (Array.isArray(data)) setUsuariosPendientes(data);
+    } catch (error) {
+      console.error("Error cargando solicitudes pendientes:", error);
+    } finally {
+      setCargandoPendientes(false);
+    }
+  };
+
+  const resolverSolicitud = async (usuarioId, estado) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/usuarios/${usuarioId}/estado`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          estado,
+          actuante_empresa_id: companyData.id,
+          es_superadmin: userRol === 'superadmin'
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        mostrarAlerta(estado === 'aprobado' ? "Acceso aprobado." : "Solicitud rechazada.", 'success');
+        setUsuariosPendientes(prev => prev.filter(u => u.id !== usuarioId));
+        if (mostrarUsuarios) cargarUsuariosEmpresa();
+      } else {
+        mostrarAlerta(data.message || "No se pudo actualizar el estado.", 'error');
+      }
+    } catch (error) {
+      mostrarAlerta("Error de conexión al actualizar el estado.", 'error');
+    }
+  };
+
   useEffect(() => {
     if (isLoggedIn && hasCompany && companyData.id) {
       cargarDatos();
@@ -446,7 +505,7 @@ function App() {
     if (isRegistering) cargarEmpresasParaRegistro();
   }, [isRegistering]);
 
-  // Simulación continua de luz, agua y residuos
+  // Simulación continua de luz, agua y residuos (respeta los campos habilitados)
   useEffect(() => {
     if (!isLoggedIn || !hasCompany || !companyData.id) return;
 
@@ -468,7 +527,9 @@ function App() {
         );
         const lectura = {};
         Object.keys(LIMITES_SIMULACION).forEach(campo => {
-          lectura[campo] = siguienteLectura(filaHoy ? filaHoy[campo] : null, LIMITES_SIMULACION[campo]);
+          if (camposHabilitados[campo]) {
+            lectura[campo] = siguienteLectura(filaHoy ? filaHoy[campo] : null, LIMITES_SIMULACION[campo]);
+          }
         });
 
         await fetch(`${API_BASE}/api/registros`, {
@@ -490,24 +551,29 @@ function App() {
       clearTimeout(primerTick);
       clearInterval(tick);
     };
-  }, [isLoggedIn, hasCompany, companyData.id]);
+  }, [isLoggedIn, hasCompany, companyData.id, companyData.camposHabilitados]);
 
   const handleLogout = () => {
     setIsLoggedIn(false);
     setHasCompany(false);
     setUserRol('user');
+    setEstadoAcceso('aprobado');
     setEditingRowId(null);
     setEditRowData({});
     setLuz({ actual: '' });
     setAgua({ actual: '' });
     setResiduos({ organicos: '', inorganicos: '', otros: '' });
     setFormData({ nombre: '', correo: '', password: '' });
-    setCompanyData({ id: null, nombreComercial: '', rfc: '', ciudad: '' });
+    setCompanyData({ id: null, nombreComercial: '', rfc: '', ciudad: '', camposHabilitados: CAMPOS_DEFECTO });
     setMostrarFormNuevaEmpresa(false);
     setNuevaEmpresa({ nombreComercial: '', rfc: '', ciudad: '' });
     setMostrarUsuarios(false);
     setUsuariosEmpresa([]);
+    setMostrarPendientes(false);
+    setUsuariosPendientes([]);
+    setMostrarConfigEmpresa(false);
     setEmpresasGlobal([]);
+    setMostrarFormCrearAdmin(false);
   };
 
   const handleCambiarEmpresa = () => {
@@ -517,6 +583,9 @@ function App() {
     setEditRowData({});
     setMostrarUsuarios(false);
     setUsuariosEmpresa([]);
+    setMostrarPendientes(false);
+    setUsuariosPendientes([]);
+    setMostrarConfigEmpresa(false);
   };
 
   const handleCrearEmpresa = async () => {
@@ -538,7 +607,7 @@ function App() {
       if (res.ok && data.success) {
         mostrarAlerta(`"${data.empresa.nombre_comercial}" creada correctamente.`, 'success');
         if (userRol === 'superadmin') {
-          setEmpresasGlobal(prev => [...prev, { ...data.empresa, total_usuarios: 0, total_registros: 0, ultimo_registro: null }]);
+          setEmpresasGlobal(prev => [...prev, { ...data.empresa, total_usuarios: 0, total_pendientes: 0, total_registros: 0, ultimo_registro: null }]);
         } else {
           setEmpresasDisponibles(prev => [...prev, data.empresa]);
         }
@@ -551,6 +620,79 @@ function App() {
       mostrarAlerta("Error de conexión al crear la empresa.", 'error');
     } finally {
       setCreandoEmpresa(false);
+    }
+  };
+
+  const handleCrearAdmin = async () => {
+    const { empresaId, nombre, correo, password } = formCrearAdmin;
+    if (!empresaId) return mostrarAlerta("Selecciona la empresa para ese administrador.", 'error');
+    if (!nombre.trim() || !correo.trim() || password.trim().length < 6) {
+      return mostrarAlerta("Llena nombre, correo y una contraseña de al menos 6 caracteres.", 'error');
+    }
+    setCreandoAdmin(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/crear-admin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre: nombre.trim(), correo: correo.trim().toLowerCase(), password: password.trim(), empresaId })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        mostrarAlerta(`Administrador "${data.usuario.nombre}" creado para esa empresa.`, 'success');
+        setFormCrearAdmin({ empresaId: '', nombre: '', correo: '', password: '' });
+        setMostrarFormCrearAdmin(false);
+      } else {
+        mostrarAlerta(data.message || "No se pudo crear el administrador.", 'error');
+      }
+    } catch (error) {
+      mostrarAlerta("Error de conexión al crear el administrador.", 'error');
+    } finally {
+      setCreandoAdmin(false);
+    }
+  };
+
+  const abrirConfigEmpresa = () => {
+    setDatosEdicionEmpresa({
+      nombreComercial: companyData.nombreComercial || '',
+      rfc: companyData.rfc || '',
+      ciudad: companyData.ciudad || ''
+    });
+    setCamposEdicion(camposHabilitados);
+    setMostrarConfigEmpresa(!mostrarConfigEmpresa);
+  };
+
+  const guardarConfigEmpresa = async () => {
+    setGuardandoConfig(true);
+    try {
+      const resDatos = await fetch(`${API_BASE}/api/empresas/${companyData.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datosEdicionEmpresa)
+      });
+      const resCampos = await fetch(`${API_BASE}/api/empresas/${companyData.id}/campos`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campos: camposEdicion })
+      });
+      const dataDatos = await resDatos.json();
+      const dataCampos = await resCampos.json();
+      if (resDatos.ok && dataDatos.success && resCampos.ok && dataCampos.success) {
+        setCompanyData(prev => ({
+          ...prev,
+          nombreComercial: dataDatos.empresa.nombre_comercial,
+          rfc: dataDatos.empresa.rfc,
+          ciudad: dataDatos.empresa.ciudad,
+          camposHabilitados: dataCampos.empresa.campos_habilitados
+        }));
+        mostrarAlerta("Configuración de la empresa actualizada.", 'success');
+        setMostrarConfigEmpresa(false);
+      } else {
+        mostrarAlerta("No se pudo guardar la configuración.", 'error');
+      }
+    } catch (error) {
+      mostrarAlerta("Error de conexión al guardar la configuración.", 'error');
+    } finally {
+      setGuardandoConfig(false);
     }
   };
 
@@ -576,8 +718,10 @@ function App() {
         respuestaBot = '¡Hola! Bienvenido al soporte de EcoTrack. Estoy aquí para resolver tus dudas sobre el acceso o el uso básico del sistema.';
       } else if (textoGuardado.includes('contraseña') || textoGuardado.includes('password') || textoGuardado.includes('entrar')) {
         respuestaBot = 'Si olvidaste tu contraseña, utiliza el botón "Contactar al Administrador" en la pantalla de inicio de sesión para solicitar el restablecimiento.';
+      } else if (textoGuardado.includes('pendiente') || textoGuardado.includes('aprob')) {
+        respuestaBot = 'Si tu cuenta está "pendiente", significa que el administrador de tu empresa aún no aprueba tu acceso. Pídele que entre a su panel y te acepte en la sección de solicitudes.';
       } else if (textoGuardado.includes('registro') || textoGuardado.includes('cuenta') || textoGuardado.includes('crear cuenta')) {
-        respuestaBot = 'Puedes crear una cuenta personal haciendo clic en el enlace "¿No tienes cuenta? Regístrate aquí" debajo del botón de Entrar.';
+        respuestaBot = 'Puedes crear una cuenta personal haciendo clic en el enlace "¿No tienes cuenta? Regístrate aquí" debajo del botón de Entrar. Tu acceso debe ser aprobado por el administrador de la empresa que elijas.';
       } else if (textoGuardado.includes('empresa')) {
         respuestaBot = 'Al iniciar sesión puedes elegir la empresa (o sucursal) con la que quieres trabajar, o crear una nueva con el botón correspondiente en esa misma pantalla.';
       } else if (textoGuardado.includes('sensor')) {
@@ -671,19 +815,32 @@ function App() {
       const estilosBase = { fontSize: 11, cellPadding: 5, textColor: [31, 41, 55], font: 'helvetica', halign: 'center', lineColor: [209, 213, 219] };
       const estilosEncabezado = { fillColor: colors.primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 12 };
 
+      const columnasCabecera = ["Fecha"];
+      if (camposHabilitados.luz) columnasCabecera.push("Luz (kWh)");
+      if (camposHabilitados.agua) columnasCabecera.push("Agua (m³)");
+      if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) columnasCabecera.push("Residuos Totales (kg)");
+
       const tableRows = lista.map(r => {
-        const hayResiduos = [r.organicos, r.inorganicos, r.otros].some(v => v !== null && v !== undefined);
-        const totalResiduos = (Number(r.organicos) || 0) + (Number(r.inorganicos) || 0) + (Number(r.otros) || 0);
-        return [
-          formatearFecha(r.fecha_registro),
-          { content: `${fmt(r.luz, 2)} kWh`, styles: { textColor: colors.luzText, fontStyle: 'bold' } },
-          { content: `${fmt(r.agua, 3)} m³`, styles: { textColor: colors.aguaText, fontStyle: 'bold' } },
-          { content: hayResiduos ? `${fmt(totalResiduos, 2)} kg` : '—', styles: { textColor: colors.organicosText, fontStyle: 'bold' } }
-        ];
+        const hayResiduos = [
+          camposHabilitados.organicos && r.organicos,
+          camposHabilitados.inorganicos && r.inorganicos,
+          camposHabilitados.otros && r.otros
+        ].some(v => v !== null && v !== undefined && v !== false);
+        const totalResiduos =
+          (camposHabilitados.organicos ? Number(r.organicos) || 0 : 0) +
+          (camposHabilitados.inorganicos ? Number(r.inorganicos) || 0 : 0) +
+          (camposHabilitados.otros ? Number(r.otros) || 0 : 0);
+        const fila = [formatearFecha(r.fecha_registro)];
+        if (camposHabilitados.luz) fila.push({ content: `${fmt(r.luz, 2)} kWh`, styles: { textColor: colors.luzText, fontStyle: 'bold' } });
+        if (camposHabilitados.agua) fila.push({ content: `${fmt(r.agua, 3)} m³`, styles: { textColor: colors.aguaText, fontStyle: 'bold' } });
+        if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
+          fila.push({ content: hayResiduos ? `${fmt(totalResiduos, 2)} kg` : '—', styles: { textColor: colors.organicosText, fontStyle: 'bold' } });
+        }
+        return fila;
       });
 
       aplicarTabla({
-        head: [["Fecha", "Luz (kWh)", "Agua (m³)", "Residuos Totales (kg)"]],
+        head: [columnasCabecera],
         body: tableRows,
         startY: 68,
         theme: 'grid',
@@ -706,17 +863,19 @@ function App() {
         doc.setTextColor(colors.organicosText);
         doc.text(titulo, 14, y);
 
+        const filasResumen = [["Registros incluidos", String(filas.length)]];
+        if (camposHabilitados.luz) filasResumen.push(["Luz (kWh)", fmt(totales.luz, 2)]);
+        if (camposHabilitados.agua) filasResumen.push(["Agua (m³)", fmt(totales.agua, 3)]);
+        if (camposHabilitados.organicos) filasResumen.push(["Residuos orgánicos (kg)", fmt(totales.organicos, 2)]);
+        if (camposHabilitados.inorganicos) filasResumen.push(["Residuos inorgánicos (kg)", fmt(totales.inorganicos, 2)]);
+        if (camposHabilitados.otros) filasResumen.push(["Otros residuos (kg)", fmt(totales.otros, 2)]);
+        if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
+          filasResumen.push([{ content: "Residuos totales (kg)", styles: { fontStyle: 'bold' } }, { content: fmt(totalResiduos, 2), styles: { fontStyle: 'bold' } }]);
+        }
+
         aplicarTabla({
           head: [["Concepto", "Total"]],
-          body: [
-            ["Registros incluidos", String(filas.length)],
-            ["Luz (kWh)", fmt(totales.luz, 2)],
-            ["Agua (m³)", fmt(totales.agua, 3)],
-            ["Residuos orgánicos (kg)", fmt(totales.organicos, 2)],
-            ["Residuos inorgánicos (kg)", fmt(totales.inorganicos, 2)],
-            ["Otros residuos (kg)", fmt(totales.otros, 2)],
-            [{ content: "Residuos totales (kg)", styles: { fontStyle: 'bold' } }, { content: fmt(totalResiduos, 2), styles: { fontStyle: 'bold' } }]
-          ],
+          body: filasResumen,
           startY: y + 5,
           theme: 'grid',
           styles: estilosBase,
@@ -747,16 +906,17 @@ function App() {
     const org = numeroOVacio(r.organicos);
     const ino = numeroOVacio(r.inorganicos);
     const otr = numeroOVacio(r.otros);
-    const hayResiduos = org !== '' || ino !== '' || otr !== '';
-    return {
-      'Fecha': fechaParaExportar(r.fecha_registro),
-      'Luz (kWh)': numeroOVacio(r.luz),
-      'Agua (m³)': numeroOVacio(r.agua),
-      'Orgánicos (kg)': org,
-      'Inorgánicos (kg)': ino,
-      'Otros (kg)': otr,
-      'Residuos totales (kg)': hayResiduos ? Number(((org || 0) + (ino || 0) + (otr || 0)).toFixed(2)) : ''
-    };
+    const hayResiduos = (camposHabilitados.organicos && org !== '') || (camposHabilitados.inorganicos && ino !== '') || (camposHabilitados.otros && otr !== '');
+    const fila = { 'Fecha': fechaParaExportar(r.fecha_registro) };
+    if (camposHabilitados.luz) fila['Luz (kWh)'] = numeroOVacio(r.luz);
+    if (camposHabilitados.agua) fila['Agua (m³)'] = numeroOVacio(r.agua);
+    if (camposHabilitados.organicos) fila['Orgánicos (kg)'] = org;
+    if (camposHabilitados.inorganicos) fila['Inorgánicos (kg)'] = ino;
+    if (camposHabilitados.otros) fila['Otros (kg)'] = otr;
+    if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
+      fila['Residuos totales (kg)'] = hayResiduos ? Number(((camposHabilitados.organicos ? org || 0 : 0) + (camposHabilitados.inorganicos ? ino || 0 : 0) + (camposHabilitados.otros ? otr || 0 : 0)).toFixed(2)) : '';
+    }
+    return fila;
   });
 
   const descargarArchivo = (contenido, nombre, tipo) => {
@@ -803,11 +963,10 @@ function App() {
         return mostrarAlerta("No hay registros almacenados en el periodo seleccionado para exportar.", 'error');
       }
       const hojaRegistros = XLSX.utils.json_to_sheet(construirFilasExportacion(lista));
-      hojaRegistros['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 18 }, { wch: 12 }, { wch: 22 }];
 
       const t = sumarRegistros(lista);
       const r2 = (n) => Number(n.toFixed(2));
-      const hojaResumen = XLSX.utils.aoa_to_sheet([
+      const filasResumen = [
         ['Reporte de Sostenibilidad - EcoTrack'],
         [],
         ['Empresa', companyData.nombreComercial || 'EcoTrack Principal'],
@@ -815,14 +974,17 @@ function App() {
         ['Generado por', `${userData.nombre || 'Usuario'} (Rol: ${(userRol || 'user').toUpperCase()})`],
         ['Fecha de emisión', fechaParaExportar(ahora)],
         [],
-        ['Totales del periodo'],
-        ['Luz (kWh)', r2(t.luz)],
-        ['Agua (m³)', Number(t.agua.toFixed(3))],
-        ['Orgánicos (kg)', r2(t.organicos)],
-        ['Inorgánicos (kg)', r2(t.inorganicos)],
-        ['Otros (kg)', r2(t.otros)],
-        ['Residuos totales (kg)', r2(t.organicos + t.inorganicos + t.otros)]
-      ]);
+        ['Totales del periodo']
+      ];
+      if (camposHabilitados.luz) filasResumen.push(['Luz (kWh)', r2(t.luz)]);
+      if (camposHabilitados.agua) filasResumen.push(['Agua (m³)', Number(t.agua.toFixed(3))]);
+      if (camposHabilitados.organicos) filasResumen.push(['Orgánicos (kg)', r2(t.organicos)]);
+      if (camposHabilitados.inorganicos) filasResumen.push(['Inorgánicos (kg)', r2(t.inorganicos)]);
+      if (camposHabilitados.otros) filasResumen.push(['Otros (kg)', r2(t.otros)]);
+      if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
+        filasResumen.push(['Residuos totales (kg)', r2(t.organicos + t.inorganicos + t.otros)]);
+      }
+      const hojaResumen = XLSX.utils.aoa_to_sheet(filasResumen);
       hojaResumen['!cols'] = [{ wch: 22 }, { wch: 42 }];
 
       const libro = XLSX.utils.book_new();
@@ -934,6 +1096,12 @@ function App() {
             <input type="password" placeholder="Contraseña (mínimo 6 caracteres)" style={loginInputStyle}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
 
+            {isRegistering && (
+              <p style={{ fontSize: '12px', color: '#6b7280', margin: '-6px 0 0 0', textAlign: 'left' }}>
+                Tu cuenta quedará pendiente hasta que el administrador de la empresa elegida apruebe tu acceso.
+              </p>
+            )}
+
             <button disabled={isLoggingIn} onClick={async () => {
               const correoValido = formData.correo.trim();
               const passwordValida = formData.password.trim();
@@ -972,23 +1140,28 @@ function App() {
 
                 if (res.ok) {
                   if (isRegistering) {
-                    mostrarAlerta("Cuenta creada con éxito. Ya puedes iniciar sesión.", 'success');
+                    mostrarAlerta("Cuenta creada. Debes esperar a que el administrador de tu empresa apruebe tu acceso para poder iniciar sesión.", 'success');
                     setIsRegistering(false);
                     setEmpresaIdRegistro('');
                   } else {
                     const rolReal = data.rol === 'superadmin' ? 'superadmin' : data.rol === 'admin' ? 'admin' : 'user';
+                    const estadoReal = data.estado_acceso || 'aprobado';
                     setUserRol(rolReal);
+                    setEstadoAcceso(estadoReal);
                     setIsLoggedIn(true);
                     setUserData({ nombre: data.nombre || 'Usuario' });
 
-                    if (rolReal === 'superadmin') {
+                    if (rolReal === 'user' && estadoReal !== 'aprobado') {
+                      // Se queda en la pantalla de espera / rechazo, no entra al dashboard
+                    } else if (rolReal === 'superadmin') {
                       setHasCompany(false);
                     } else if (rolReal === 'admin') {
                       setCompanyData({
                         id: data.empresa_id || null,
                         nombreComercial: data.nombre_comercial || 'Empresa',
                         rfc: data.rfc,
-                        ciudad: data.ciudad
+                        ciudad: data.ciudad,
+                        camposHabilitados: data.campos_habilitados || CAMPOS_DEFECTO
                       });
                       setHasCompany(false);
                     } else {
@@ -996,11 +1169,14 @@ function App() {
                         id: data.empresa_id || 1,
                         nombreComercial: data.nombre_comercial || 'Empresa',
                         rfc: data.rfc,
-                        ciudad: data.ciudad
+                        ciudad: data.ciudad,
+                        camposHabilitados: data.campos_habilitados || CAMPOS_DEFECTO
                       });
                       setHasCompany(true);
                     }
-                    mostrarAlerta(`Bienvenido, ${data.nombre || 'Usuario'}. Sesión iniciada correctamente.`, 'success');
+                    if (rolReal !== 'user' || estadoReal === 'aprobado') {
+                      mostrarAlerta(`Bienvenido, ${data.nombre || 'Usuario'}. Sesión iniciada correctamente.`, 'success');
+                    }
                   }
                 } else {
                   mostrarAlerta(data.message || "Credenciales incorrectas o error de acceso.", 'error');
@@ -1099,6 +1275,30 @@ function App() {
   }
 
   // ==========================================
+  // VISTA 1B: ESPERANDO APROBACIÓN / ACCESO RECHAZADO (solo rol 'user')
+  // ==========================================
+  if (isLoggedIn && userRol === 'user' && estadoAcceso !== 'aprobado') {
+    const esRechazado = estadoAcceso === 'rechazado';
+    return (
+      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px', boxSizing: 'border-box', backgroundColor: esRechazado ? '#fef2f2' : '#fffbeb' }}>
+        {renderEcoAlerta()}
+        <div style={{ ...cardStyle, width: '100%', maxWidth: '440px', textAlign: 'center', padding: '40px 25px', border: `3px solid ${esRechazado ? '#ef4444' : '#f59e0b'}` }}>
+          <div style={{ fontSize: '48px', marginBottom: '10px' }}>{esRechazado ? '🚫' : '⏳'}</div>
+          <h2 style={{ color: esRechazado ? '#b91c1c' : '#b45309', fontWeight: 'bold', fontSize: '22px', marginBottom: '15px' }}>
+            {esRechazado ? 'Acceso rechazado' : 'Cuenta pendiente de aprobación'}
+          </h2>
+          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '25px' }}>
+            {esRechazado
+              ? 'El administrador de tu empresa rechazó tu solicitud de acceso. Contáctalo directamente si crees que fue un error.'
+              : 'Tu cuenta todavía no ha sido aprobada por el administrador de tu empresa. Inténtalo de nuevo más tarde.'}
+          </p>
+          <button onClick={handleLogout} style={{ background: '#6b7280', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cerrar Sesión</button>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
   // VISTA 2A: PANEL GLOBAL (SOLO SUPER ADMIN)
   // ==========================================
   if (isLoggedIn && !hasCompany && userRol === 'superadmin') {
@@ -1118,11 +1318,12 @@ function App() {
             <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando panel global...</p>
           ) : (
             <div style={{ width: '100%', overflowX: 'auto', marginBottom: '20px' }}>
-              <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'center' }}>
+              <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'center' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#f3f4f6', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
                     <th style={{ padding: '12px', textAlign: 'left' }}>Empresa</th>
                     <th style={{ padding: '12px' }}>Usuarios</th>
+                    <th style={{ padding: '12px' }}>Pendientes</th>
                     <th style={{ padding: '12px' }}>Registros</th>
                     <th style={{ padding: '12px' }}>Último registro</th>
                     <th style={{ padding: '12px' }}>Acción</th>
@@ -1130,7 +1331,7 @@ function App() {
                 </thead>
                 <tbody>
                   {empresasGlobal.length === 0 ? (
-                    <tr><td colSpan={5} style={{ padding: '20px', color: '#6b7280', fontWeight: 'bold' }}>No hay empresas registradas todavía.</td></tr>
+                    <tr><td colSpan={6} style={{ padding: '20px', color: '#6b7280', fontWeight: 'bold' }}>No hay empresas registradas todavía.</td></tr>
                   ) : empresasGlobal.map(emp => (
                     <tr key={emp.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                       <td style={{ padding: '12px', textAlign: 'left', fontWeight: 'bold', color: '#111827' }}>
@@ -1138,12 +1339,13 @@ function App() {
                         {emp.ciudad && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'normal' }}>{emp.ciudad}</div>}
                       </td>
                       <td style={{ padding: '12px', fontWeight: 'bold', color: colors.aguaText }}>{emp.total_usuarios}</td>
+                      <td style={{ padding: '12px', fontWeight: 'bold', color: Number(emp.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{emp.total_pendientes}</td>
                       <td style={{ padding: '12px', fontWeight: 'bold', color: colors.organicosText }}>{emp.total_registros}</td>
                       <td style={{ padding: '12px', fontSize: '13px', color: '#4b5563' }}>{emp.ultimo_registro ? formatearFecha(emp.ultimo_registro) : '—'}</td>
                       <td style={{ padding: '12px' }}>
                         <button
                           onClick={() => {
-                            setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad });
+                            setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad, camposHabilitados: emp.campos_habilitados || CAMPOS_DEFECTO });
                             setHasCompany(true);
                           }}
                           style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
@@ -1158,29 +1360,65 @@ function App() {
             </div>
           )}
 
-          {mostrarFormNuevaEmpresa ? (
-            <div style={{ padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-              <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                value={nuevaEmpresa.nombreComercial}
-                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
-              <input type="text" placeholder="RFC (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                value={nuevaEmpresa.rfc}
-                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
-              <input type="text" placeholder="Ciudad (opcional)" style={{ ...loginInputStyle, marginBottom: '18px' }}
-                value={nuevaEmpresa.ciudad}
-                onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
-                  {creandoEmpresa ? 'Creando...' : '✔️ Guardar Empresa'}
-                </button>
-                <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px' }}>
+            {mostrarFormNuevaEmpresa ? (
+              <div style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
+                <h4 style={{ marginTop: 0, color: '#334155' }}>➕ Registrar nueva empresa</h4>
+                <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                  value={nuevaEmpresa.nombreComercial}
+                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
+                <input type="text" placeholder="RFC (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                  value={nuevaEmpresa.rfc}
+                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
+                <input type="text" placeholder="Ciudad (opcional)" style={{ ...loginInputStyle, marginBottom: '18px' }}
+                  value={nuevaEmpresa.ciudad}
+                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
+                    {creandoEmpresa ? 'Creando...' : '✔️ Guardar'}
+                  </button>
+                  <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ padding: '14px', background: '#fff', color: '#334155', border: '3px dashed #334155', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%' }}>
-              ➕ Registrar nueva empresa
-            </button>
-          )}
+            ) : (
+              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ flex: '1 1 300px', padding: '14px', background: '#fff', color: '#334155', border: '3px dashed #334155', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
+                ➕ Registrar nueva empresa
+              </button>
+            )}
+
+            {mostrarFormCrearAdmin ? (
+              <div style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
+                <h4 style={{ marginTop: 0, color: '#334155' }}>👤 Crear administrador para una empresa</h4>
+                <select style={{ ...loginInputStyle, marginBottom: '12px', cursor: 'pointer' }}
+                  value={formCrearAdmin.empresaId}
+                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, empresaId: e.target.value })}>
+                  <option value="">Selecciona la empresa...</option>
+                  {empresasGlobal.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}</option>
+                  ))}
+                </select>
+                <input type="text" placeholder="Nombre del administrador" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                  value={formCrearAdmin.nombre}
+                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, nombre: e.target.value })} />
+                <input type="email" placeholder="Correo" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                  value={formCrearAdmin.correo}
+                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, correo: e.target.value })} />
+                <input type="password" placeholder="Contraseña (mínimo 6 caracteres)" style={{ ...loginInputStyle, marginBottom: '18px' }}
+                  value={formCrearAdmin.password}
+                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, password: e.target.value })} />
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button disabled={creandoAdmin} onClick={handleCrearAdmin} style={{ flex: 1, padding: '14px', background: colors.aguaText, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
+                    {creandoAdmin ? 'Creando...' : '✔️ Crear administrador'}
+                  </button>
+                  <button onClick={() => setMostrarFormCrearAdmin(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setMostrarFormCrearAdmin(true)} style={{ flex: '1 1 300px', padding: '14px', background: '#fff', color: colors.aguaText, border: `3px dashed ${colors.aguaText}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
+                👤 Crear administrador para una empresa
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -1211,7 +1449,7 @@ function App() {
                   <button
                     key={empresa.id}
                     onClick={() => {
-                      setCompanyData({ id: empresa.id, nombreComercial: empresa.nombre_comercial, rfc: empresa.rfc, ciudad: empresa.ciudad });
+                      setCompanyData({ id: empresa.id, nombreComercial: empresa.nombre_comercial, rfc: empresa.rfc, ciudad: empresa.ciudad, camposHabilitados: empresa.campos_habilitados || CAMPOS_DEFECTO });
                       setHasCompany(true);
                     }}
                     style={{ padding: '18px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '17px', boxShadow: '0 5px 10px rgba(0,0,0,0.1)' }}
@@ -1267,6 +1505,15 @@ function App() {
   // VISTA 3: DASHBOARD PRINCIPAL
   // ==========================================
   const estiloSelectorReporte = { padding: '13px', borderRadius: '10px', border: `3px solid ${colors.primary}`, backgroundColor: '#fff', color: colors.organicosText, fontWeight: 'bold', outline: 'none', fontSize: '14px', cursor: 'pointer' };
+  const esAdministrador = userRol === 'admin' || userRol === 'superadmin';
+
+  const CAMPOS_FORMULARIO = [
+    { key: 'luz', label: '⚡ Luz (kWh)', value: luz.actual, setter: (val) => setLuz({ actual: val }), color: colors.luz, colorText: colors.luzText },
+    { key: 'agua', label: '💧 Agua (m³)', value: agua.actual, setter: (val) => setAgua({ actual: val }), color: colors.agua, colorText: colors.aguaText },
+    { key: 'organicos', label: '♻️ Orgánicos (kg)', value: residuos.organicos, setter: (val) => setResiduos({ ...residuos, organicos: val }), color: colors.organicos, colorText: colors.organicosText },
+    { key: 'inorganicos', label: '🗑️ Inorgánicos (kg)', value: residuos.inorganicos, setter: (val) => setResiduos({ ...residuos, inorganicos: val }), color: colors.inorganicos, colorText: colors.inorganicosText },
+    { key: 'otros', label: '⚠️ Otros (kg)', value: residuos.otros, setter: (val) => setResiduos({ ...residuos, otros: val }), color: colors.otros, colorText: colors.otrosText },
+  ].filter(c => camposHabilitados[c.key]);
 
   return (
     <div style={{ width: '100vw', minHeight: '100vh', backgroundColor: '#f3f4f6', display: 'flex', flexDirection: 'column', fontFamily: 'sans-serif', color: '#1f2937', overflowX: 'hidden' }}>
@@ -1298,7 +1545,7 @@ function App() {
             <div style={{ fontSize: '13px', color: colors.primary, fontWeight: 'bold' }}>📍 {companyData.nombreComercial} (Panel de Control)</div>
           </div>
           {userRol === 'superadmin' && (
-            <button onClick={() => { setHasCompany(false); setMostrarUsuarios(false); }} style={{ background: '#334155', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>⬅ Panel Global</button>
+            <button onClick={() => { setHasCompany(false); setMostrarUsuarios(false); setMostrarPendientes(false); setMostrarConfigEmpresa(false); }} style={{ background: '#334155', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>⬅ Panel Global</button>
           )}
           {userRol === 'admin' && (
             <button onClick={handleCambiarEmpresa} style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(3, 105, 161, 0.3)' }}>🔄 Cambiar Sucursal</button>
@@ -1360,117 +1607,194 @@ function App() {
           </div>
         </div>
 
-        {(userRol === 'admin' || userRol === 'superadmin') && (
-          <div style={{ ...cardStyle, marginBottom: '35px', backgroundColor: '#fff', border: `2px solid ${colors.aguaText}` }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-              <h3 style={{ margin: 0, color: colors.aguaText, fontWeight: 'bold', fontSize: '20px' }}>👥 Usuarios de esta empresa</h3>
-              <button
-                onClick={() => {
-                  const nuevoEstado = !mostrarUsuarios;
-                  setMostrarUsuarios(nuevoEstado);
-                  if (nuevoEstado) cargarUsuariosEmpresa();
-                }}
-                style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
-              >
-                {mostrarUsuarios ? 'Ocultar' : 'Ver usuarios'}
-              </button>
+        {esAdministrador && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px', marginBottom: '35px' }}>
+            <div style={{ ...cardStyle, flex: '1 1 320px', backgroundColor: '#fff', border: `2px solid ${colors.aguaText}` }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <h3 style={{ margin: 0, color: colors.aguaText, fontWeight: 'bold', fontSize: '18px' }}>👥 Usuarios de esta empresa</h3>
+                <button
+                  onClick={() => {
+                    const nuevoEstado = !mostrarUsuarios;
+                    setMostrarUsuarios(nuevoEstado);
+                    if (nuevoEstado) cargarUsuariosEmpresa();
+                  }}
+                  style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                >
+                  {mostrarUsuarios ? 'Ocultar' : 'Ver'}
+                </button>
+              </div>
+
+              {mostrarUsuarios && (
+                <div style={{ marginTop: '16px', width: '100%', overflowX: 'auto' }}>
+                  {cargandoUsuarios ? (
+                    <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando...</p>
+                  ) : (
+                    <>
+                      <p style={{ fontWeight: 'bold', color: '#111827', marginBottom: '10px', fontSize: '13px' }}>
+                        Total: {usuariosEmpresa.length} usuario(s) aprobado(s).
+                      </p>
+                      <table style={{ width: '100%', minWidth: '460px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '13px' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                            <th style={{ padding: '8px', textAlign: 'left' }}>Nombre</th>
+                            <th style={{ padding: '8px', textAlign: 'left' }}>Correo</th>
+                            <th style={{ padding: '8px' }}>Sucursal</th>
+                            <th style={{ padding: '8px' }}>Registrado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {usuariosEmpresa.length === 0 ? (
+                            <tr><td colSpan={4} style={{ padding: '12px', color: '#6b7280' }}>Aún no hay usuarios aprobados.</td></tr>
+                          ) : usuariosEmpresa.map(u => (
+                            <tr key={u.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                              <td style={{ padding: '8px', textAlign: 'left', fontWeight: 'bold' }}>{u.nombre}</td>
+                              <td style={{ padding: '8px', textAlign: 'left' }}>{u.correo}</td>
+                              <td style={{ padding: '8px' }}>{u.nombre_comercial || '—'}</td>
+                              <td style={{ padding: '8px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
-            {mostrarUsuarios && (
-              <div style={{ marginTop: '18px', width: '100%', overflowX: 'auto' }}>
-                {cargandoUsuarios ? (
-                  <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando usuarios...</p>
-                ) : (
-                  <>
-                    <p style={{ fontWeight: 'bold', color: '#111827', marginBottom: '10px' }}>
-                      Total: {usuariosEmpresa.length} usuario(s) normal(es) registrado(s) en esta empresa y sus sucursales.
-                    </p>
-                    <table style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'center' }}>
-                      <thead>
-                        <tr style={{ backgroundColor: '#f3f4f6', fontSize: '13px', borderBottom: '2px solid #d1d5db' }}>
-                          <th style={{ padding: '10px', textAlign: 'left' }}>Nombre</th>
-                          <th style={{ padding: '10px', textAlign: 'left' }}>Correo</th>
-                          <th style={{ padding: '10px' }}>Empresa / Sucursal</th>
-                          <th style={{ padding: '10px' }}>Registrado</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {usuariosEmpresa.length === 0 ? (
-                          <tr><td colSpan={4} style={{ padding: '15px', color: '#6b7280' }}>Aún no hay usuarios registrados.</td></tr>
-                        ) : usuariosEmpresa.map(u => (
-                          <tr key={u.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                            <td style={{ padding: '10px', textAlign: 'left', fontWeight: 'bold' }}>{u.nombre}</td>
-                            <td style={{ padding: '10px', textAlign: 'left' }}>{u.correo}</td>
-                            <td style={{ padding: '10px', fontSize: '13px' }}>{u.nombre_comercial || '—'}</td>
-                            <td style={{ padding: '10px', fontSize: '13px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </>
-                )}
+            <div style={{ ...cardStyle, flex: '1 1 320px', backgroundColor: '#fff', border: `2px solid #f59e0b` }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <h3 style={{ margin: 0, color: '#b45309', fontWeight: 'bold', fontSize: '18px' }}>📥 Solicitudes pendientes</h3>
+                <button
+                  onClick={() => {
+                    const nuevoEstado = !mostrarPendientes;
+                    setMostrarPendientes(nuevoEstado);
+                    if (nuevoEstado) cargarPendientes();
+                  }}
+                  style={{ background: '#f59e0b', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                >
+                  {mostrarPendientes ? 'Ocultar' : 'Ver'}
+                </button>
               </div>
-            )}
+
+              {mostrarPendientes && (
+                <div style={{ marginTop: '16px' }}>
+                  {cargandoPendientes ? (
+                    <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando...</p>
+                  ) : usuariosPendientes.length === 0 ? (
+                    <p style={{ color: '#6b7280', fontSize: '13px' }}>No hay solicitudes pendientes.</p>
+                  ) : (
+                    usuariosPendientes.map(u => (
+                      <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '10px 0', borderBottom: '1px solid #e5e7eb' }}>
+                        <div>
+                          <div style={{ fontWeight: 'bold', fontSize: '13px' }}>{u.nombre}</div>
+                          <div style={{ fontSize: '12px', color: '#6b7280' }}>{u.correo} — {u.nombre_comercial}</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button onClick={() => resolverSolicitud(u.id, 'aprobado')} style={{ background: colors.primary, color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✔️ Aprobar</button>
+                          <button onClick={() => resolverSolicitud(u.id, 'rechazado')} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✖ Rechazar</button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div style={{ ...cardStyle, flex: '1 1 320px', backgroundColor: '#fff', border: `2px solid #6b7280` }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <h3 style={{ margin: 0, color: '#374151', fontWeight: 'bold', fontSize: '18px' }}>⚙️ Configuración de la empresa</h3>
+                <button onClick={abrirConfigEmpresa} style={{ background: '#374151', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
+                  {mostrarConfigEmpresa ? 'Ocultar' : 'Editar'}
+                </button>
+              </div>
+
+              {mostrarConfigEmpresa && (
+                <div style={{ marginTop: '16px', textAlign: 'left' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>Nombre comercial</label>
+                  <input type="text" style={{ ...loginInputStyle, marginBottom: '10px', marginTop: '4px' }}
+                    value={datosEdicionEmpresa.nombreComercial}
+                    onChange={(e) => setDatosEdicionEmpresa({ ...datosEdicionEmpresa, nombreComercial: e.target.value })} />
+                  <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>Ciudad</label>
+                  <input type="text" style={{ ...loginInputStyle, marginBottom: '14px', marginTop: '4px' }}
+                    value={datosEdicionEmpresa.ciudad}
+                    onChange={(e) => setDatosEdicionEmpresa({ ...datosEdicionEmpresa, ciudad: e.target.value })} />
+
+                  <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280', display: 'block', marginBottom: '6px' }}>¿Qué tipos de consumo captura esta empresa?</label>
+                  {[
+                    { key: 'luz', label: '⚡ Luz' },
+                    { key: 'agua', label: '💧 Agua' },
+                    { key: 'organicos', label: '♻️ Residuos orgánicos' },
+                    { key: 'inorganicos', label: '🗑️ Residuos inorgánicos' },
+                    { key: 'otros', label: '⚠️ Otros residuos' },
+                  ].map(c => (
+                    <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', marginBottom: '6px', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={!!camposEdicion[c.key]}
+                        onChange={(e) => setCamposEdicion({ ...camposEdicion, [c.key]: e.target.checked })} />
+                      {c.label}
+                    </label>
+                  ))}
+
+                  <button disabled={guardandoConfig} onClick={guardarConfigEmpresa} style={{ marginTop: '12px', width: '100%', padding: '12px', background: guardandoConfig ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
+                    {guardandoConfig ? 'Guardando...' : '✔️ Guardar cambios'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         <div style={{ ...cardStyle, marginBottom: '35px', backgroundColor: '#fff', border: '1px solid #e5e7eb' }}>
           <h3 style={{ marginTop: 0, color: '#111827', fontWeight: 'bold', fontSize: '20px', marginBottom: '20px' }}>⚡ Captura de Nuevos Consumos</h3>
 
-          <div className="data-inputs-row">
-            {[
-              { label: '⚡ Luz (kWh)', value: luz.actual, setter: (val) => setLuz({ actual: val }), color: colors.luz, colorText: colors.luzText },
-              { label: '💧 Agua (m³)', value: agua.actual, setter: (val) => setAgua({ actual: val }), color: colors.agua, colorText: colors.aguaText },
-              { label: '♻️ Orgánicos (kg)', value: residuos.organicos, setter: (val) => setResiduos({ ...residuos, organicos: val }), color: colors.organicos, colorText: colors.organicosText },
-              { label: '🗑️ Inorgánicos (kg)', value: residuos.inorganicos, setter: (val) => setResiduos({ ...residuos, inorganicos: val }), color: colors.inorganicos, colorText: colors.inorganicosText },
-              { label: '⚠️ Otros (kg)', value: residuos.otros, setter: (val) => setResiduos({ ...residuos, otros: val }), color: colors.otros, colorText: colors.otrosText },
-            ].map((item, idx) => (
-              <div key={idx}>
-                <label style={{ fontWeight: 'bold', color: item.colorText, fontSize: '14px', marginBottom: '8px', display: 'block' }}>{item.label}</label>
-                <input type="number" value={item.value} onChange={(e) => item.setter(e.target.value)}
-                  style={{ ...baseInputStyle, width: '100%', borderColor: item.color, borderSize: '3px', fontSize: '15px', padding: '12px' }}
-                  placeholder="0.00" />
-              </div>
-            ))}
+          {CAMPOS_FORMULARIO.length === 0 ? (
+            <p style={{ color: '#6b7280', fontWeight: 'bold' }}>El administrador desactivó todos los tipos de consumo para esta empresa.</p>
+          ) : (
+            <div className="data-inputs-row">
+              {CAMPOS_FORMULARIO.map((item) => (
+                <div key={item.key}>
+                  <label style={{ fontWeight: 'bold', color: item.colorText, fontSize: '14px', marginBottom: '8px', display: 'block' }}>{item.label}</label>
+                  <input type="number" value={item.value} onChange={(e) => item.setter(e.target.value)}
+                    style={{ ...baseInputStyle, width: '100%', borderColor: item.color, borderSize: '3px', fontSize: '15px', padding: '12px' }}
+                    placeholder="0.00" />
+                </div>
+              ))}
 
-            <div>
-              <button onClick={async () => {
-                const lStr = String(luz.actual).trim();
-                const aStr = String(agua.actual).trim();
-                const oStr = String(residuos.organicos).trim();
-                const iStr = String(residuos.inorganicos).trim();
-                const otStr = String(residuos.otros).trim();
-
-                if (!lStr || !aStr || !oStr || !iStr || !otStr) return mostrarAlerta("Error: Todos los campos son obligatorios. No dejes ninguno vacío.", 'error');
-                if (Number(lStr) <= 0 || Number(aStr) <= 0 || Number(oStr) <= 0 || Number(iStr) <= 0 || Number(otStr) <= 0) {
-                  return mostrarAlerta("Error: Todos los consumos registrados deben ser estrictamente mayores a 0.", 'error');
-                }
-
-                try {
-                  const res = await fetch(`${API_BASE}/api/registros`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ luz: Number(lStr), agua: Number(aStr), organicos: Number(oStr), inorganicos: Number(iStr), otros: Number(otStr), empresa_id: companyData.id })
-                  });
-                  if (res.ok) {
-                    mostrarAlerta("Registro de consumo guardado exitosamente.", 'success');
-                    setLuz({ actual: '' }); setAgua({ actual: '' }); setResiduos({ organicos: '', inorganicos: '', otros: '' });
-                    cargarDatos();
-                  } else {
-                    mostrarAlerta("Ocurrió un error al intentar guardar el registro en la base de datos.", 'error');
+              <div>
+                <button onClick={async () => {
+                  const valores = {};
+                  for (const campo of CAMPOS_FORMULARIO) {
+                    const str = String(campo.value).trim();
+                    if (!str) return mostrarAlerta("Error: Todos los campos visibles son obligatorios. No dejes ninguno vacío.", 'error');
+                    if (Number(str) <= 0) return mostrarAlerta("Error: Todos los consumos registrados deben ser estrictamente mayores a 0.", 'error');
+                    valores[campo.key] = Number(str);
                   }
-                } catch (error) {
-                  mostrarAlerta("Error de conexión al servidor.", 'error');
-                }
-              }} style={{ width: '100%', padding: '14px 20px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>GUARDAR DATOS</button>
+
+                  try {
+                    const res = await fetch(`${API_BASE}/api/registros`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ ...valores, empresa_id: companyData.id })
+                    });
+                    if (res.ok) {
+                      mostrarAlerta("Registro de consumo guardado exitosamente.", 'success');
+                      setLuz({ actual: '' }); setAgua({ actual: '' }); setResiduos({ organicos: '', inorganicos: '', otros: '' });
+                      cargarDatos();
+                    } else {
+                      mostrarAlerta("Ocurrió un error al intentar guardar el registro en la base de datos.", 'error');
+                    }
+                  } catch (error) {
+                    mostrarAlerta("Error de conexión al servidor.", 'error');
+                  }
+                }} style={{ width: '100%', padding: '14px 20px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>GUARDAR DATOS</button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px', marginBottom: '35px' }}>
-          <GraficaLuz datos={registros} />
-          <GraficaAgua datos={registros} />
-          <GraficaResiduos registros={registros} periodo={periodo} />
+          {camposHabilitados.luz && <GraficaLuz datos={registros} />}
+          {camposHabilitados.agua && <GraficaAgua datos={registros} />}
+          <GraficaResiduos registros={registros} periodo={periodo} camposHabilitados={camposHabilitados} />
         </div>
 
         <div style={{ ...cardStyle, backgroundColor: '#fff', border: `3px solid ${colors.agua}`, padding: '20px' }}>
@@ -1481,34 +1805,34 @@ function App() {
               <thead>
                 <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', fontSize: '14px', borderBottom: '3px solid #d1d5db' }}>
                   <th style={{ padding: '15px', fontWeight: 'bold' }}>Fecha</th>
-                  <th style={{ padding: '15px', fontWeight: 'bold', color: colors.luzText }}>Luz (kWh)</th>
-                  <th style={{ padding: '15px', fontWeight: 'bold', color: colors.aguaText }}>Agua (m³)</th>
-                  <th style={{ padding: '15px', fontWeight: 'bold', color: colors.organicosText }}>Orgánicos (kg)</th>
-                  <th style={{ padding: '15px', fontWeight: 'bold', color: colors.inorganicosText }}>Inorgánicos (kg)</th>
-                  <th style={{ padding: '15px', fontWeight: 'bold', color: colors.otrosText }}>Otros (kg)</th>
-                  {(userRol === 'admin' || userRol === 'superadmin') && <th style={{ padding: '15px', fontWeight: 'bold' }}>Acciones</th>}
+                  {camposHabilitados.luz && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.luzText }}>Luz (kWh)</th>}
+                  {camposHabilitados.agua && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.aguaText }}>Agua (m³)</th>}
+                  {camposHabilitados.organicos && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.organicosText }}>Orgánicos (kg)</th>}
+                  {camposHabilitados.inorganicos && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.inorganicosText }}>Inorgánicos (kg)</th>}
+                  {camposHabilitados.otros && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.otrosText }}>Otros (kg)</th>}
+                  {esAdministrador && <th style={{ padding: '15px', fontWeight: 'bold' }}>Acciones</th>}
                 </tr>
               </thead>
               <tbody>
                 {registros.length === 0 ? (
-                  <tr><td colSpan={(userRol === 'admin' || userRol === 'superadmin') ? 7 : 6} style={{ padding: '30px', color: '#6b7280', fontSize: '16px', fontWeight: 'bold' }}>No hay registros disponibles en la base de datos.</td></tr>
+                  <tr><td colSpan={7} style={{ padding: '30px', color: '#6b7280', fontSize: '16px', fontWeight: 'bold' }}>No hay registros disponibles en la base de datos.</td></tr>
                 ) : (
                   registros.map((row) => {
-                    const esAdmin = userRol === 'admin' || userRol === 'superadmin';
-                    const isEditing = esAdmin && editingRowId === row.id;
+                    const isEditing = esAdministrador && editingRowId === row.id;
                     const idRegistro = row.id;
+                    const celdas = [
+                      { key: 'luz', value: row.luz, color: colors.luzText, border: colors.luz },
+                      { key: 'agua', value: row.agua, color: colors.aguaText, border: colors.agua },
+                      { key: 'organicos', value: row.organicos, color: colors.organicosText, border: colors.organicos },
+                      { key: 'inorganicos', value: row.inorganicos, color: colors.inorganicosText, border: colors.inorganicos },
+                      { key: 'otros', value: row.otros, color: colors.otrosText, border: colors.otros }
+                    ].filter(c => camposHabilitados[c.key]);
 
                     return (
                       <tr key={idRegistro} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: isEditing ? '#f0f9ff' : 'transparent', transition: 'background-color 0.2s' }}>
                         <td style={{ padding: '15px', fontSize: '14px', color: '#4b5563', fontWeight: 'bold' }}>{formatearFecha(row.fecha_registro)}</td>
 
-                        {[
-                          { key: 'luz', value: row.luz, color: colors.luzText, border: colors.luz },
-                          { key: 'agua', value: row.agua, color: colors.aguaText, border: colors.agua },
-                          { key: 'organicos', value: row.organicos, color: colors.organicosText, border: colors.organicos },
-                          { key: 'inorganicos', value: row.inorganicos, color: colors.inorganicosText, border: colors.inorganicos },
-                          { key: 'otros', value: row.otros, color: colors.otrosText, border: colors.otros }
-                        ].map(cell => (
+                        {celdas.map(cell => (
                           <td key={cell.key} style={{ padding: '15px', fontWeight: 'bold', color: cell.color, fontSize: '15px' }}>
                             {isEditing ? (
                               <input type="number" style={{ ...baseInputStyle, width: '90px', padding: '8px', fontSize: '14px', textAlign: 'center', borderColor: cell.border }}
@@ -1522,7 +1846,7 @@ function App() {
                           </td>
                         ))}
 
-                        {esAdmin && (
+                        {esAdministrador && (
                           <td style={{ padding: '15px', display: 'flex', gap: '10px', justifyContent: 'center', alignItems: 'center' }}>
                             {isEditing ? (
                               <>
@@ -1533,16 +1857,17 @@ function App() {
                                   const eiStr = editRowData.inorganicos !== undefined && editRowData.inorganicos !== null ? String(editRowData.inorganicos).trim() : '';
                                   const eotStr = editRowData.otros !== undefined && editRowData.otros !== null ? String(editRowData.otros).trim() : '';
 
-                                  if (!elStr || !eaStr || !eoStr || !eiStr || !eotStr) return mostrarAlerta("Error: No puedes dejar campos en blanco durante la edición.", 'error');
-                                  if (Number(elStr) <= 0 || Number(eaStr) <= 0 || Number(eoStr) <= 0 || Number(eiStr) <= 0 || Number(eotStr) <= 0) {
-                                    return mostrarAlerta("Error: Todos los valores ingresados deben ser mayores a 0.", 'error');
-                                  }
-
                                   try {
                                     const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, {
                                       method: 'PUT',
                                       headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ luz: Number(elStr), agua: Number(eaStr), organicos: Number(eoStr), inorganicos: Number(eiStr), otros: Number(eotStr) })
+                                      body: JSON.stringify({
+                                        luz: elStr ? Number(elStr) : null,
+                                        agua: eaStr ? Number(eaStr) : null,
+                                        organicos: eoStr ? Number(eoStr) : null,
+                                        inorganicos: eiStr ? Number(eiStr) : null,
+                                        otros: eotStr ? Number(eotStr) : null
+                                      })
                                     });
                                     if (res.ok) {
                                       mostrarAlerta("Registro histórico actualizado correctamente.", 'success');
