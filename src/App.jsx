@@ -476,14 +476,37 @@ function App() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        mostrarAlerta(estado === 'aprobado' ? "Acceso aprobado." : "Solicitud rechazada.", 'success');
+        mostrarAlerta(estado === 'aprobado' ? "Acceso aprobado." : "Acceso actualizado.", 'success');
         setUsuariosPendientes(prev => prev.filter(u => u.id !== usuarioId));
-        if (mostrarUsuarios) cargarUsuariosEmpresa();
+        setUsuariosEmpresa(prev => prev.filter(u => u.id !== usuarioId));
       } else {
         mostrarAlerta(data.message || "No se pudo actualizar el estado.", 'error');
       }
     } catch (error) {
       mostrarAlerta("Error de conexión al actualizar el estado.", 'error');
+    }
+  };
+
+  const cambiarRolUsuario = async (usuarioId, rol) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/usuarios/${usuarioId}/rol`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rol,
+          actuante_empresa_id: companyData.id,
+          es_superadmin: userRol === 'superadmin'
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        mostrarAlerta("Ahora es administrador de esta empresa.", 'success');
+        cargarUsuariosEmpresa();
+      } else {
+        mostrarAlerta(data.message || "No se pudo cambiar el rol.", 'error');
+      }
+    } catch (error) {
+      mostrarAlerta("Error de conexión al cambiar el rol.", 'error');
     }
   };
 
@@ -1320,7 +1343,7 @@ function App() {
             <div style={{ width: '100%', overflowX: 'auto', marginBottom: '20px' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'center' }}>
                 <thead>
-                  <tr style={{ backgroundColor: '#f3f4f6', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
+                  <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
                     <th style={{ padding: '12px', textAlign: 'left' }}>Empresa</th>
                     <th style={{ padding: '12px' }}>Usuarios</th>
                     <th style={{ padding: '12px' }}>Pendientes</th>
@@ -1633,24 +1656,29 @@ function App() {
                       <p style={{ fontWeight: 'bold', color: '#111827', marginBottom: '10px', fontSize: '13px' }}>
                         Total: {usuariosEmpresa.length} usuario(s) aprobado(s).
                       </p>
-                      <table style={{ width: '100%', minWidth: '460px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '13px' }}>
+                      <table style={{ width: '100%', minWidth: '560px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '13px' }}>
                         <thead>
-                          <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                          <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', borderBottom: '2px solid #d1d5db' }}>
                             <th style={{ padding: '8px', textAlign: 'left' }}>Nombre</th>
                             <th style={{ padding: '8px', textAlign: 'left' }}>Correo</th>
                             <th style={{ padding: '8px' }}>Sucursal</th>
                             <th style={{ padding: '8px' }}>Registrado</th>
+                            <th style={{ padding: '8px' }}>Acciones</th>
                           </tr>
                         </thead>
                         <tbody>
                           {usuariosEmpresa.length === 0 ? (
-                            <tr><td colSpan={4} style={{ padding: '12px', color: '#6b7280' }}>Aún no hay usuarios aprobados.</td></tr>
+                            <tr><td colSpan={5} style={{ padding: '12px', color: '#6b7280' }}>Aún no hay usuarios aprobados.</td></tr>
                           ) : usuariosEmpresa.map(u => (
                             <tr key={u.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                               <td style={{ padding: '8px', textAlign: 'left', fontWeight: 'bold' }}>{u.nombre}</td>
                               <td style={{ padding: '8px', textAlign: 'left' }}>{u.correo}</td>
                               <td style={{ padding: '8px' }}>{u.nombre_comercial || '—'}</td>
                               <td style={{ padding: '8px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
+                              <td style={{ padding: '8px', display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                                <button onClick={() => cambiarRolUsuario(u.id, 'admin')} style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '11px' }}>⬆️ Hacer admin</button>
+                                <button onClick={() => resolverSolicitud(u.id, 'rechazado')} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '11px' }}>🚫 Quitar acceso</button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
