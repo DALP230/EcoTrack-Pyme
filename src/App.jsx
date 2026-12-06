@@ -582,6 +582,21 @@ function App() {
   const esAdministrador = userRol === 'admin' || userRol === 'superadmin';
   const esSuperAdmin = userRol === 'superadmin';
 
+  // La página ya está en español: se le indica al navegador que NO la traduzca automáticamente
+  // (el traductor expandía "sep" a "septiembre" en las gráficas y cambiaba textos como "Residuos")
+  useEffect(() => {
+    const html = document.documentElement;
+    html.setAttribute('lang', 'es');
+    html.setAttribute('translate', 'no');
+    html.classList.add('notranslate');
+    if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
+      const meta = document.createElement('meta');
+      meta.name = 'google';
+      meta.content = 'notranslate';
+      document.head.appendChild(meta);
+    }
+  }, []);
+
   const mostrarAlerta = (mensaje, tipo = 'error') => {
     setAlerta({ mostrar: true, mensaje, tipo });
     setTimeout(() => {
@@ -1188,27 +1203,34 @@ function App() {
         return mostrarAlerta("No hay registros almacenados en el periodo seleccionado para exportar.", 'error');
       }
 
-      const doc = new jsPDF();
+      // ---------- Base del documento ----------
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      const ANCHO = 210, M = 14, CW = ANCHO - M * 2;
+      const C = {
+        verde: [22, 163, 74], verdeOsc: [6, 78, 59], tinta: [15, 23, 42], gris: [100, 116, 139],
+        linea: [226, 232, 240], fondo: [248, 250, 252], blanco: [255, 255, 255], menta: [220, 252, 231],
+        luz: [180, 83, 9], luzBarra: [245, 158, 11],
+        agua: [3, 105, 161], aguaBarra: [14, 165, 233],
+        org: [21, 128, 61], orgBarra: [16, 185, 129],
+        ino: [15, 118, 110], inoBarra: [20, 184, 166],
+        otr: [185, 28, 28], otrBarra: [249, 115, 22]
+      };
+      const empresaNombre = companyData.nombreComercial || 'EcoTrack Principal';
+      const generadoPor = `${userData.nombre || 'Usuario'} (${(userRol || 'user').toUpperCase()})`;
 
-      // Encabezado con franja de color de marca, para que se vea como un reporte profesional
-      doc.setFillColor(colors.primary);
-      doc.rect(0, 0, 210, 22, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(18);
-      doc.setTextColor('#ffffff');
-      doc.text("EcoTrack — Reporte de Sostenibilidad", 14, 14);
+      doc.setProperties({
+        title: `Reporte de Sostenibilidad - ${empresaNombre}`,
+        subject: periodo.etiqueta,
+        author: userData.nombre || 'EcoTrack',
+        creator: 'Plataforma EcoTrack'
+      });
 
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(55, 65, 81);
-      doc.text(`Empresa: ${companyData.nombreComercial || 'EcoTrack Principal'}`, 14, 32);
-      doc.text(`Periodo: ${periodo.etiqueta}`, 14, 39);
-      doc.text(`Generado por: ${userData.nombre || 'Usuario'} (Rol: ${(userRol || 'user').toUpperCase()})`, 14, 46);
-      doc.text(`Fecha de emisión: ${ahora.toLocaleDateString()}`, 14, 53);
-
-      doc.setDrawColor(colors.primary);
-      doc.setLineWidth(0.4);
-      doc.line(14, 58, 196, 58);
+      const texto = (txt, x, y, { size = 10, style = 'normal', color = C.tinta, align = 'left' } = {}) => {
+        doc.setFont('helvetica', style);
+        doc.setFontSize(size);
+        doc.setTextColor(...color);
+        doc.text(String(txt), x, y, { align });
+      };
 
       const aplicarTabla = (opciones) => {
         if (typeof autoTable === 'function') {
@@ -1220,100 +1242,210 @@ function App() {
         }
       };
 
-      const estilosBase = { fontSize: 11, cellPadding: 5, textColor: [31, 41, 55], font: 'helvetica', halign: 'center', lineColor: [209, 213, 219] };
-      const estilosEncabezado = { fillColor: colors.primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 12 };
+      const tipoResiduos = [
+        { k: 'organicos', nombre: 'Orgánicos', color: C.orgBarra, texto: C.org },
+        { k: 'inorganicos', nombre: 'Inorgánicos', color: C.inoBarra, texto: C.ino },
+        { k: 'otros', nombre: 'Otros', color: C.otrBarra, texto: C.otr }
+      ].filter(r => camposHabilitados[r.k]);
+      const hayResiduos = tipoResiduos.length > 0;
+      const t = sumarRegistros(lista);
+      const resTotal = tipoResiduos.reduce((a, r) => a + t[r.k], 0);
 
-      const columnasCabecera = ["Fecha"];
-      if (camposHabilitados.luz) columnasCabecera.push("Luz (kWh)");
-      if (camposHabilitados.agua) columnasCabecera.push("Agua (m³)");
-      if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) columnasCabecera.push("Residuos Totales (kg)");
+      // ---------- Portada / encabezado ----------
+      doc.setFillColor(...C.verdeOsc);
+      doc.rect(0, 0, ANCHO, 42, 'F');
+      try {
+        doc.setGState(new doc.GState({ opacity: 0.08 }));
+        doc.setFillColor(...C.blanco);
+        doc.circle(ANCHO - 14, 6, 34, 'F');
+        doc.circle(ANCHO - 62, 44, 20, 'F');
+        doc.setGState(new doc.GState({ opacity: 1 }));
+      } catch (e) { /* decoración opcional */ }
+      doc.setFillColor(...C.verde);
+      doc.rect(0, 42, ANCHO, 2.2, 'F');
 
-      const tableRows = lista.map(r => {
-        const hayResiduos = [
-          camposHabilitados.organicos && r.organicos,
-          camposHabilitados.inorganicos && r.inorganicos,
-          camposHabilitados.otros && r.otros
-        ].some(v => v !== null && v !== undefined && v !== false);
-        const totalResiduos =
-          (camposHabilitados.organicos ? Number(r.organicos) || 0 : 0) +
-          (camposHabilitados.inorganicos ? Number(r.inorganicos) || 0 : 0) +
-          (camposHabilitados.otros ? Number(r.otros) || 0 : 0);
-        const fila = [formatearFecha(r.fecha_registro)];
-        if (camposHabilitados.luz) fila.push({ content: `${fmt(r.luz, 2)} kWh`, styles: { textColor: colors.luzText, fontStyle: 'bold' } });
-        if (camposHabilitados.agua) fila.push({ content: `${fmt(r.agua, 3)} m³`, styles: { textColor: colors.aguaText, fontStyle: 'bold' } });
-        if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
-          fila.push({ content: hayResiduos ? `${fmt(totalResiduos, 2)} kg` : '—', styles: { textColor: colors.organicosText, fontStyle: 'bold' } });
-        }
-        return fila;
+      doc.setFillColor(...C.blanco);
+      doc.circle(M + 8, 21, 8, 'F');
+      texto('E', M + 8, 24.4, { size: 18, style: 'bold', color: C.verdeOsc, align: 'center' });
+      texto('PLATAFORMA ECOTRACK', M + 21, 14.5, { size: 8, style: 'bold', color: [167, 243, 208] });
+      texto('Reporte de Sostenibilidad', M + 21, 25, { size: 21, style: 'bold', color: C.blanco });
+      texto('Gestión ambiental corporativa', M + 21, 32, { size: 9.5, color: [209, 250, 229] });
+      texto('Emitido el', ANCHO - M, 14.5, { size: 8, color: [167, 243, 208], align: 'right' });
+      texto(fechaParaExportar(ahora), ANCHO - M, 21, { size: 11, style: 'bold', color: C.blanco, align: 'right' });
+
+      // ---------- Datos generales ----------
+      let y = 53;
+      doc.setFillColor(...C.fondo);
+      doc.setDrawColor(...C.linea);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(M, y, CW, 27, 3, 3, 'FD');
+      const celda = (etiqueta, valor, x, yy) => {
+        texto(etiqueta, x, yy, { size: 7.5, style: 'bold', color: C.gris });
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        const linea = doc.splitTextToSize(String(valor), CW / 2 - 12)[0];
+        texto(linea, x, yy + 5.5, { size: 11, style: 'bold' });
+      };
+      celda('EMPRESA', empresaNombre, M + 6, y + 8);
+      celda('PERIODO', periodo.etiqueta, M + CW / 2 + 2, y + 8);
+      celda('GENERADO POR', generadoPor, M + 6, y + 19.5);
+      celda('REGISTROS INCLUIDOS', lista.length, M + CW / 2 + 2, y + 19.5);
+      y += 27 + 9;
+
+      // ---------- Indicadores ----------
+      const kpis = [];
+      if (camposHabilitados.luz) kpis.push({ etiqueta: 'Electricidad', valor: fmt(t.luz, 1), unidad: 'kWh', color: C.luzBarra });
+      if (camposHabilitados.agua) kpis.push({ etiqueta: 'Agua', valor: fmt(t.agua, 2), unidad: 'm³', color: C.aguaBarra });
+      if (hayResiduos) kpis.push({ etiqueta: 'Residuos totales', valor: fmt(resTotal, 1), unidad: 'kg', color: C.orgBarra });
+      if (kpis.length > 0) {
+        const hueco = 5;
+        const ancho = (CW - hueco * (kpis.length - 1)) / kpis.length;
+        kpis.forEach((k, i) => {
+          const x = M + i * (ancho + hueco);
+          doc.setFillColor(...C.blanco);
+          doc.setDrawColor(...C.linea);
+          doc.roundedRect(x, y, ancho, 26, 3, 3, 'FD');
+          doc.setFillColor(...k.color);
+          doc.roundedRect(x, y + 3, 2.4, 20, 1.2, 1.2, 'F');
+          texto(k.etiqueta, x + 8, y + 9, { size: 9, style: 'bold', color: C.gris });
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(19);
+          const anchoValor = doc.getTextWidth(k.valor);
+          texto(k.valor, x + 8, y + 20, { size: 19, style: 'bold' });
+          texto(k.unidad, x + 8 + anchoValor + 1.8, y + 20, { size: 10, color: C.gris });
+        });
+        y += 26 + 11;
+      }
+
+      const titulo = (txt) => {
+        doc.setFillColor(...C.verde);
+        doc.roundedRect(M, y - 4.4, 1.6, 5.8, 0.8, 0.8, 'F');
+        texto(txt, M + 4.5, y, { size: 12.5, style: 'bold', color: C.verdeOsc });
+        y += 5;
+      };
+
+      // ---------- Distribución de residuos ----------
+      if (hayResiduos && resTotal > 0) {
+        titulo('Distribución de residuos');
+        const segmentos = tipoResiduos.map(r => ({ ...r, valor: t[r.k] })).filter(s => s.valor > 0);
+        let x = M;
+        segmentos.forEach(s => {
+          const w = CW * s.valor / resTotal;
+          doc.setFillColor(...s.color);
+          doc.rect(x, y + 1, Math.max(w - 0.6, 0.5), 7, 'F');
+          x += w;
+        });
+        const colLeyenda = CW / segmentos.length;
+        segmentos.forEach((s, i) => {
+          const lx = M + i * colLeyenda;
+          doc.setFillColor(...s.color);
+          doc.roundedRect(lx, y + 12.2, 3.2, 3.2, 0.8, 0.8, 'F');
+          texto(s.nombre, lx + 5.5, y + 15, { size: 9.5, style: 'bold' });
+          texto(`${fmt(s.valor, 2)} kg · ${fmt(s.valor / resTotal * 100, 0)}%`, lx + 5.5, y + 20, { size: 9, color: C.gris });
+        });
+        y += 20 + 11;
+      }
+
+      // ---------- Detalle de registros ----------
+      if (y > 225) { doc.addPage(); y = 24; }
+      titulo('Detalle de registros');
+
+      const vacio = (v) => v === null || v === undefined || v === '';
+      const columnas = [{ cabecera: 'Fecha', valor: r => formatearFecha(r.fecha_registro), color: C.tinta, total: 'Total' }];
+      if (camposHabilitados.luz) columnas.push({ cabecera: 'Luz (kWh)', valor: r => vacio(r.luz) ? '—' : fmt(r.luz, 2), color: C.luz, total: fmt(t.luz, 2) });
+      if (camposHabilitados.agua) columnas.push({ cabecera: 'Agua (m³)', valor: r => vacio(r.agua) ? '—' : fmt(r.agua, 3), color: C.agua, total: fmt(t.agua, 3) });
+      tipoResiduos.forEach(tr => {
+        columnas.push({ cabecera: `${tr.nombre} (kg)`, valor: r => vacio(r[tr.k]) ? '—' : fmt(r[tr.k], 2), color: tr.texto, total: fmt(t[tr.k], 2) });
+      });
+      if (tipoResiduos.length > 1) {
+        columnas.push({
+          cabecera: 'Total residuos (kg)',
+          valor: r => tipoResiduos.some(tr => !vacio(r[tr.k])) ? fmt(tipoResiduos.reduce((a, tr) => a + (Number(r[tr.k]) || 0), 0), 2) : '—',
+          color: C.verdeOsc,
+          total: fmt(resTotal, 2)
+        });
+      }
+
+      const margenTabla = { top: 16, left: M, right: M, bottom: 20 };
+      const columnStyles = {};
+      columnas.forEach((c, i) => {
+        columnStyles[i] = { textColor: c.color, halign: i === 0 ? 'left' : 'right', fontStyle: i === 0 ? 'normal' : 'bold' };
       });
 
       aplicarTabla({
-        head: [columnasCabecera],
-        body: tableRows,
-        startY: 64,
-        theme: 'grid',
-        styles: estilosBase,
-        headStyles: estilosEncabezado,
-        alternateRowStyles: { fillColor: '#f9fafb' }
+        head: [columnas.map(c => c.cabecera)],
+        body: lista.map(r => columnas.map(c => c.valor(r))),
+        foot: [columnas.map(c => c.total)],
+        showFoot: 'lastPage',
+        startY: y + 2,
+        margin: margenTabla,
+        theme: 'striped',
+        styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 3.2, bottom: 3.2, left: 4, right: 4 }, textColor: C.tinta, lineWidth: 0 },
+        headStyles: { fillColor: C.verdeOsc, textColor: C.blanco, fontStyle: 'bold', fontSize: 9.5 },
+        footStyles: { fillColor: C.menta, textColor: C.verdeOsc, fontStyle: 'bold', fontSize: 10 },
+        alternateRowStyles: { fillColor: C.fondo },
+        columnStyles,
+        didParseCell: (data) => {
+          if (data.section === 'head' || data.section === 'foot') {
+            data.cell.styles.halign = data.column.index === 0 ? 'left' : 'right';
+          }
+        }
       });
+      y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : y + 40) + 12;
 
-      let y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 64) + 14;
-
-      const dibujarResumen = (titulo, filas) => {
-        const totales = sumarRegistros(filas);
-        const totalResiduos = totales.organicos + totales.inorganicos + totales.otros;
-        if (y > 180) {
-          doc.addPage();
-          y = 20;
-        }
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(14);
-        doc.setTextColor(colors.organicosText);
-        doc.text(titulo, 14, y);
-
-        const filasResumen = [["Registros incluidos", String(filas.length)]];
-        if (camposHabilitados.luz) filasResumen.push(["Luz (kWh)", fmt(totales.luz, 2)]);
-        if (camposHabilitados.agua) filasResumen.push(["Agua (m³)", fmt(totales.agua, 3)]);
-        if (camposHabilitados.organicos) filasResumen.push(["Residuos orgánicos (kg)", fmt(totales.organicos, 2)]);
-        if (camposHabilitados.inorganicos) filasResumen.push(["Residuos inorgánicos (kg)", fmt(totales.inorganicos, 2)]);
-        if (camposHabilitados.otros) filasResumen.push(["Otros residuos (kg)", fmt(totales.otros, 2)]);
-        if (camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros) {
-          filasResumen.push([{ content: "Residuos totales (kg)", styles: { fontStyle: 'bold' } }, { content: fmt(totalResiduos, 2), styles: { fontStyle: 'bold' } }]);
-        }
-
-        aplicarTabla({
-          head: [["Concepto", "Total"]],
-          body: filasResumen,
-          startY: y + 5,
-          theme: 'grid',
-          styles: estilosBase,
-          headStyles: estilosEncabezado,
-          alternateRowStyles: { fillColor: '#f9fafb' },
-          columnStyles: { 0: { halign: 'left' }, 1: { halign: 'right', fontStyle: 'bold' } }
-        });
-        y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : y + 60) + 14;
-      };
-
-      dibujarResumen(`Resumen del periodo - ${periodo.etiqueta}`, lista);
-
+      // ---------- Total del día ----------
       const hoyTexto = fechaParaExportar(ahora);
       const filasHoy = lista.filter(r => fechaParaExportar(r.fecha_registro) === hoyTexto);
       if (filasHoy.length > 0) {
-        dibujarResumen(`Total del día (${hoyTexto})`, filasHoy);
+        if (y > 228) { doc.addPage(); y = 24; }
+        titulo(`Total del día (${hoyTexto})`);
+        const th = sumarRegistros(filasHoy);
+        const resHoy = tipoResiduos.reduce((a, tr) => a + th[tr.k], 0);
+        const filasDia = [['Registros incluidos', String(filasHoy.length)]];
+        if (camposHabilitados.luz) filasDia.push(['Luz (kWh)', fmt(th.luz, 2)]);
+        if (camposHabilitados.agua) filasDia.push(['Agua (m³)', fmt(th.agua, 3)]);
+        tipoResiduos.forEach(tr => filasDia.push([`Residuos ${tr.nombre.toLowerCase()} (kg)`, fmt(th[tr.k], 2)]));
+        if (hayResiduos) filasDia.push([{ content: 'Residuos totales (kg)', styles: { fontStyle: 'bold' } }, { content: fmt(resHoy, 2), styles: { fontStyle: 'bold' } }]);
+
+        aplicarTabla({
+          head: [['Concepto', 'Total']],
+          body: filasDia,
+          startY: y + 2,
+          margin: margenTabla,
+          tableWidth: 112,
+          theme: 'striped',
+          styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 3, bottom: 3, left: 4, right: 4 }, textColor: C.tinta, lineWidth: 0 },
+          headStyles: { fillColor: C.verdeOsc, textColor: C.blanco, fontStyle: 'bold' },
+          alternateRowStyles: { fillColor: C.fondo },
+          columnStyles: { 0: { halign: 'left' }, 1: { halign: 'right', fontStyle: 'bold' } },
+          didParseCell: (data) => {
+            if (data.section === 'head') data.cell.styles.halign = data.column.index === 0 ? 'left' : 'right';
+          }
+        });
+        y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : y + 50) + 10;
       }
 
-      // Pie de página profesional, igual en todas las hojas del documento
+      // ---------- Nota final ----------
+      if (y > 262) { doc.addPage(); y = 24; }
+      texto('Unidades: electricidad en kWh, agua en m³ y residuos en kg. Reporte generado automáticamente por la plataforma EcoTrack.', M, y, { size: 8, style: 'italic', color: C.gris });
+
+      // ---------- Encabezado de continuación y pie de página (todas las hojas) ----------
       const totalPaginas = doc.internal.getNumberOfPages();
       for (let pagina = 1; pagina <= totalPaginas; pagina++) {
         doc.setPage(pagina);
-        doc.setDrawColor(colors.primary);
+        if (pagina > 1) {
+          doc.setFillColor(...C.verdeOsc);
+          doc.rect(0, 0, ANCHO, 10, 'F');
+          doc.setFillColor(...C.verde);
+          doc.rect(0, 10, ANCHO, 0.9, 'F');
+          texto('EcoTrack · Reporte de Sostenibilidad', M, 6.4, { size: 8.5, style: 'bold', color: C.blanco });
+          texto(empresaNombre, ANCHO - M, 6.4, { size: 8.5, color: [209, 250, 229], align: 'right' });
+        }
+        doc.setDrawColor(...C.linea);
         doc.setLineWidth(0.3);
-        doc.line(14, 285, 196, 285);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.setTextColor(107, 114, 128);
-        doc.text('Plataforma EcoTrack — Gestión Ambiental Corporativa', 14, 291);
-        doc.text(`Página ${pagina} de ${totalPaginas}`, 196, 291, { align: 'right' });
+        doc.line(M, 284, ANCHO - M, 284);
+        texto('Plataforma EcoTrack · Gestión Ambiental Corporativa', M, 290, { size: 8, color: C.gris });
+        texto(`Página ${pagina} de ${totalPaginas}`, ANCHO - M, 290, { size: 8, style: 'bold', color: C.gris, align: 'right' });
       }
 
       doc.save(`Reporte_EcoTrack_${periodo.sufijo}.pdf`);
@@ -1385,6 +1517,8 @@ function App() {
         return mostrarAlerta("No hay registros almacenados en el periodo seleccionado para exportar.", 'error');
       }
       const hojaRegistros = XLSX.utils.json_to_sheet(construirFilasExportacion(lista));
+      hojaRegistros['!cols'] = Object.keys(construirFilasExportacion(lista)[0]).map((c) => ({ wch: Math.max(14, c.length + 4) }));
+      hojaRegistros['!autofilter'] = { ref: hojaRegistros['!ref'] };
 
       const t = sumarRegistros(lista);
       const r2 = (n) => Number(n.toFixed(2));
@@ -1407,7 +1541,8 @@ function App() {
         filasResumen.push(['Residuos totales (kg)', r2(t.organicos + t.inorganicos + t.otros)]);
       }
       const hojaResumen = XLSX.utils.aoa_to_sheet(filasResumen);
-      hojaResumen['!cols'] = [{ wch: 22 }, { wch: 42 }];
+      hojaResumen['!cols'] = [{ wch: 24 }, { wch: 44 }];
+      hojaResumen['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
 
       const libro = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(libro, hojaResumen, 'Resumen');
