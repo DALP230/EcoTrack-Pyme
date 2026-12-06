@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  LineChart, Line, CartesianGrid, Legend, PieChart, Pie, Cell
+  LineChart, Line, CartesianGrid, Legend, PieChart, Pie, Cell, AreaChart, Area
 } from 'recharts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -23,11 +23,125 @@ const colors = {
   otrosText: '#b91c1c',
   primary: '#16a34a',
   loginInputBg: '#f0f9ff',
-  loginInputBlue: '#0369a1'
+  loginInputBlue: '#0369a1',
+  ink: '#0f172a',
+  muted: '#64748b',
+  line: '#e2e8f0'
 };
 
 const CAMPOS_DEFECTO = { luz: true, agua: true, organicos: true, inorganicos: true, otros: true };
 const API_BASE = 'https://ecotrack-server-v1.onrender.com';
+
+// ==========================================
+// ESTILOS GLOBALES (tipografía, animaciones, hover)
+// ==========================================
+const GLOBAL_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+.eco-root, .eco-root * { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+.eco-root h1, .eco-root h2, .eco-root h3, .eco-root h4 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.015em; }
+.eco-btn { transition: transform .15s ease, filter .15s ease, box-shadow .15s ease; }
+.eco-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.07); }
+.eco-btn:active:not(:disabled) { transform: translateY(0); }
+.eco-btn:focus-visible { outline: 3px solid rgba(14,165,233,.45); outline-offset: 2px; }
+.eco-row:hover { background-color: #f8fafc !important; }
+.eco-root input:focus, .eco-root select:focus { border-color: #16a34a !important; box-shadow: 0 0 0 4px rgba(22,163,74,.14); }
+.eco-enter { animation: ecoEnter .55s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes ecoEnter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes slideInRight { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes ecoPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(74,222,128,.65); } 50% { box-shadow: 0 0 0 7px rgba(74,222,128,0); } }
+.eco-live { width: 9px; height: 9px; border-radius: 50%; background: #4ade80; animation: ecoPulse 2s infinite; display: inline-block; }
+.eco-header { position: sticky; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center; padding: 12px 40px; background: rgba(255,255,255,.88); backdrop-filter: blur(14px); box-shadow: 0 6px 24px rgba(15,23,42,.06); }
+.eco-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: linear-gradient(90deg, #16a34a, #14b8a6, #0ea5e9); }
+.eco-hero { display: flex; justify-content: space-between; align-items: center; gap: 22px; flex-wrap: wrap; }
+.eco-root ::-webkit-scrollbar { height: 8px; width: 8px; }
+.eco-root ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+.data-inputs-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; align-items: flex-end; width: 100%; }
+@media (max-width: 950px) {
+  .eco-header { flex-direction: column; gap: 12px; text-align: center; padding: 14px 20px; }
+  .eco-header > div { justify-content: center; text-align: center !important; }
+  .data-inputs-row { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 600px) {
+  .data-inputs-row { grid-template-columns: 1fr; }
+  .main-dashboard { padding: 16px 12px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eco-enter, .eco-live { animation: none !important; }
+  .eco-btn { transition: none; }
+}
+`;
+
+// ==========================================
+// ICONOS (SVG de trazo, sustituyen a los emojis)
+// ==========================================
+const ICONOS = {
+  bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  drop: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  sliders: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  file: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/>',
+  sheet: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  checkCircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  chart: '<line x1="12" x2="12" y1="20" y2="10"/><line x1="18" x2="18" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="16"/>',
+  calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  layers: '<path d="m12 2-10 5 10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+};
+
+function Ico({ n, s = 18, style }) {
+  return (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle', ...style }} aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: ICONOS[n] || '' }} />
+  );
+}
+
+// Cuadro redondeado con un icono adentro (para títulos de sección y tarjetas)
+function Insignia({ n, color, fondo, size = 42 }) {
+  return (
+    <span style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), background: fondo, color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <Ico n={n} s={Math.round(size * 0.5)} />
+    </span>
+  );
+}
+
+// Botón con look uniforme (se le agrega className="eco-btn" al usarlo)
+const boton = (fondo, extra = {}) => ({
+  background: fondo, color: '#fff', border: 'none', padding: '10px 16px', borderRadius: '12px', cursor: 'pointer',
+  fontWeight: 700, fontSize: '13px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px',
+  boxShadow: '0 6px 14px -6px rgba(15,23,42,0.35)', ...extra
+});
+
+const botonFantasma = (color, extra = {}) => ({
+  background: '#fff', color, border: `2px dashed ${color}`, padding: '14px 16px', borderRadius: '14px', cursor: 'pointer',
+  fontWeight: 700, fontSize: '14px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', ...extra
+});
+
+const thEstilo = { padding: '12px 10px', fontSize: '12px', fontWeight: 700, color: '#64748b' };
+const theadEstilo = { backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' };
 
 // ==========================================
 // UTILIDADES DE PERIODO Y TOTALES
@@ -49,6 +163,10 @@ const fechaCorta = (t) => {
   const d = new Date(t);
   if (isNaN(d.getTime())) return '';
   return `${d.getDate()} ${MESES_CORTOS[d.getMonth()]}`;
+};
+const fechaLarga = (t) => {
+  const d = new Date(t);
+  return isNaN(d.getTime()) ? String(t) : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
 const inicioDeDia = (fecha) => { const d = new Date(fecha); d.setHours(0, 0, 0, 0); return d; };
@@ -147,59 +265,97 @@ const sumarRegistros = (lista) => lista.reduce(
 // ==========================================
 // GRÁFICAS
 // ==========================================
-// Calcula cada cuántas marcas mostrar una etiqueta en el eje X, para que no se encimen
-const calcularIntervaloEjeX = (cantidad, maximoEtiquetas = 6) => Math.max(0, Math.ceil(cantidad / maximoEtiquetas) - 1);
+// Cada cuántas marcas mostrar una etiqueta en el eje X, para que no se encimen
+const calcularIntervaloEjeX = (cantidad, maximoEtiquetas = 7) => Math.max(0, Math.ceil(cantidad / maximoEtiquetas) - 1);
 
-// Propiedades comunes del eje X: fechas abreviadas, en horizontal y centradas
+// Eje X: fechas abreviadas ("5 sep"), horizontales, con aire a los lados para que no se recorten
 const propsEjeXFechas = (cantidad) => ({
   interval: calcularIntervaloEjeX(cantidad),
-  minTickGap: 18,
+  minTickGap: 14,
   angle: 0,
   textAnchor: 'middle',
-  height: 30,
+  height: 32,
   tickMargin: 8,
-  style: { fontSize: '12px', fontWeight: 'bold', fill: '#374151' }
+  tickLine: false,
+  axisLine: { stroke: '#cbd5e1' },
+  padding: { left: 12, right: 12 },
+  tick: { fontSize: 11, fontWeight: 600, fill: '#64748b' }
 });
+
+const propsEjeY = { tick: { fontSize: 11, fontWeight: 600, fill: '#64748b' }, tickLine: false, axisLine: false, width: 42 };
+const MARGEN_GRAFICA = { top: 10, right: 22, left: 0, bottom: 0 };
+const ESTILO_TOOLTIP = { fontWeight: 600, fontSize: 13, borderRadius: 14, border: '1px solid #e2e8f0', boxShadow: '0 12px 28px rgba(15,23,42,0.14)' };
+
+// Contenedor común de las gráficas (minWidth:0 + overflow evitan que se "coma" un pedazo)
+function TarjetaGrafica({ icono, titulo, subtitulo, color, colorTexto, fondo, children }) {
+  return (
+    <div className="eco-enter" style={{
+      flex: '1 1 360px', minWidth: 0, boxSizing: 'border-box', backgroundColor: '#fff', padding: '22px 22px 14px',
+      borderRadius: '24px', boxShadow: '0 14px 34px -14px rgba(15,23,42,0.18)', border: `1px solid ${colors.line}`,
+      borderTop: `4px solid ${color}`, overflow: 'hidden'
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+        <Insignia n={icono} color={colorTexto} fondo={fondo} size={42} />
+        <div style={{ minWidth: 0 }}>
+          <h3 style={{ margin: 0, color: colors.ink, fontSize: '17px', fontWeight: 800 }}>{titulo}</h3>
+          <div style={{ color: colors.muted, fontSize: '12px', fontWeight: 500, marginTop: '2px' }}>{subtitulo}</div>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
 
 function GraficaLuz({ datos }) {
   const datosCronologicos = [...datos].slice(0, 31).reverse();
   return (
-    <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.luz}`, flex: '1 1 300px' }}>
-      <h3 style={{ marginTop: 0, marginBottom: '20px', color: colors.luzText, fontSize: '18px', textAlign: 'center', fontWeight: 'bold' }}>⚡ Consumo de Luz</h3>
+    <TarjetaGrafica icono="bolt" titulo="Consumo de electricidad" subtitulo="Lecturas recientes en kWh" color={colors.luz} colorTexto={colors.luzText} fondo="#fef3c7">
       <div style={{ width: '100%', height: 270 }}>
-        <ResponsiveContainer>
-          <BarChart data={datosCronologicos} margin={{ bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={datosCronologicos} margin={MARGEN_GRAFICA} barCategoryGap="20%">
+            <defs>
+              <linearGradient id="gradLuz" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fbbf24" />
+                <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.7} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 4" stroke="#e2e8f0" vertical={false} />
             <XAxis dataKey="fecha_registro" tickFormatter={fechaCorta} {...propsEjeXFechas(datosCronologicos.length)} />
-            <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
-            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} labelFormatter={(t) => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleDateString(); }} />
-            <Legend wrapperStyle={{ fontWeight: 'bold' }} />
-            <Bar dataKey="luz" name="Luz (kWh)" fill={colors.luz} radius={[6, 6, 0, 0]} />
+            <YAxis {...propsEjeY} />
+            <Tooltip cursor={{ fill: 'rgba(245,158,11,0.08)' }} contentStyle={ESTILO_TOOLTIP} labelFormatter={fechaLarga} />
+            <Legend iconType="circle" wrapperStyle={{ fontWeight: 600, fontSize: 13, paddingTop: 6 }} />
+            <Bar dataKey="luz" name="Luz (kWh)" fill="url(#gradLuz)" radius={[8, 8, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </TarjetaGrafica>
   );
 }
 
 function GraficaAgua({ datos }) {
   const datosCronologicos = [...datos].slice(0, 31).reverse();
   return (
-    <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.agua}`, flex: '1 1 300px' }}>
-      <h3 style={{ marginTop: 0, marginBottom: '20px', color: colors.aguaText, fontSize: '18px', textAlign: 'center', fontWeight: 'bold' }}>💧 Consumo de Agua</h3>
+    <TarjetaGrafica icono="drop" titulo="Consumo de agua" subtitulo="Lecturas recientes en m³" color={colors.agua} colorTexto={colors.aguaText} fondo="#e0f2fe">
       <div style={{ width: '100%', height: 270 }}>
-        <ResponsiveContainer>
-          <LineChart data={datosCronologicos} margin={{ bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={datosCronologicos} margin={MARGEN_GRAFICA}>
+            <defs>
+              <linearGradient id="gradAgua" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#0ea5e9" stopOpacity={0.35} />
+                <stop offset="100%" stopColor="#0ea5e9" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 4" stroke="#e2e8f0" vertical={false} />
             <XAxis dataKey="fecha_registro" tickFormatter={fechaCorta} {...propsEjeXFechas(datosCronologicos.length)} />
-            <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
-            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} labelFormatter={(t) => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleDateString(); }} />
-            <Legend wrapperStyle={{ fontWeight: 'bold' }} />
-            <Line type="monotone" dataKey="agua" name="Agua (m³)" stroke={colors.agua} strokeWidth={4} activeDot={{ r: 10, strokeWidth: 2, stroke: '#fff' }} dot={{ strokeWidth: 3 }} />
-          </LineChart>
+            <YAxis {...propsEjeY} />
+            <Tooltip contentStyle={ESTILO_TOOLTIP} labelFormatter={fechaLarga} />
+            <Legend iconType="circle" wrapperStyle={{ fontWeight: 600, fontSize: 13, paddingTop: 6 }} />
+            <Area type="monotone" dataKey="agua" name="Agua (m³)" stroke={colors.agua} strokeWidth={3} fill="url(#gradAgua)"
+              activeDot={{ r: 7, strokeWidth: 3, stroke: '#fff' }} dot={{ r: 3, strokeWidth: 2, fill: '#fff', stroke: colors.agua }} />
+          </AreaChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </TarjetaGrafica>
   );
 }
 
@@ -243,10 +399,10 @@ function GraficaResiduos({ registros, periodo, camposHabilitados }) {
   const datosPorDia = Object.values(porDiaMapa).sort((a, b) => a.clave.localeCompare(b.clave)).slice(-31);
 
   const estiloTab = (activa) => ({
-    padding: '8px 14px', borderRadius: '20px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px',
-    border: `2px solid ${colors.organicos}`,
-    backgroundColor: activa ? colors.organicos : '#fff',
-    color: activa ? '#fff' : colors.organicosText
+    padding: '7px 14px', borderRadius: '999px', cursor: 'pointer', fontWeight: 700, fontSize: '12px',
+    border: `1.5px solid ${activa ? colors.organicosText : colors.line}`,
+    backgroundColor: activa ? colors.organicosText : '#fff',
+    color: activa ? '#fff' : colors.muted
   });
 
   if (!camposHabilitados.organicos && !camposHabilitados.inorganicos && !camposHabilitados.otros) {
@@ -254,36 +410,31 @@ function GraficaResiduos({ registros, periodo, camposHabilitados }) {
   }
 
   return (
-    <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.organicos}`, flex: '1 1 300px' }}>
-      <h3 style={{ marginTop: 0, marginBottom: '12px', color: colors.organicosText, fontSize: '18px', textAlign: 'center', fontWeight: 'bold' }}>♻️ Residuos</h3>
-
-      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
-        <button onClick={() => setVista('total')} style={estiloTab(vista === 'total')}>Distribución total</button>
-        <button onClick={() => setVista('evolucion')} style={estiloTab(vista === 'evolucion')}>Evolución diaria</button>
+    <TarjetaGrafica icono="leaf" titulo="Residuos" subtitulo={vista === 'total' ? periodo.etiqueta : 'Últimos 31 días en kg'} color={colors.organicos} colorTexto={colors.organicosText} fondo="#dcfce7">
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+        <button className="eco-btn" onClick={() => setVista('total')} style={estiloTab(vista === 'total')}>Distribución total</button>
+        <button className="eco-btn" onClick={() => setVista('evolucion')} style={estiloTab(vista === 'evolucion')}>Evolución diaria</button>
       </div>
-      <p style={{ textAlign: 'center', color: '#6b7280', fontWeight: 'bold', fontSize: '12px', margin: '0 0 10px 0' }}>
-        {vista === 'total' ? periodo.etiqueta : 'Últimos 31 días'}
-      </p>
 
-      <div style={{ width: '100%', height: vista === 'total' ? 250 : 270, display: 'flex', justifyContent: 'center' }}>
-        <ResponsiveContainer>
+      <div style={{ width: '100%', height: 250 }}>
+        <ResponsiveContainer width="100%" height="100%">
           {vista === 'total' ? (
             <PieChart>
-              <Pie data={datosGraficoPastel} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={5} dataKey="value" stroke="none">
+              <Pie data={datosGraficoPastel} cx="50%" cy="46%" innerRadius={62} outerRadius={92} paddingAngle={4} cornerRadius={6} dataKey="value" stroke="none">
                 {datosGraficoPastel.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={pieDataRaw.length > 0 ? coloresMapa[entry.name] : '#d1d5db'} style={{ outline: 'none' }} />
+                  <Cell key={`cell-${index}`} fill={pieDataRaw.length > 0 ? coloresMapa[entry.name] : '#e2e8f0'} style={{ outline: 'none' }} />
                 ))}
               </Pie>
-              <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} formatter={(value) => pieDataRaw.length > 0 ? `${value} kg` : '0 kg'} />
-              <Legend wrapperStyle={{ fontWeight: 'bold' }} />
+              <Tooltip contentStyle={ESTILO_TOOLTIP} formatter={(value) => pieDataRaw.length > 0 ? `${value} kg` : '0 kg'} />
+              <Legend iconType="circle" wrapperStyle={{ fontWeight: 600, fontSize: 13 }} />
             </PieChart>
           ) : (
-            <BarChart data={datosPorDia} margin={{ bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <BarChart data={datosPorDia} margin={MARGEN_GRAFICA}>
+              <CartesianGrid strokeDasharray="3 4" stroke="#e2e8f0" vertical={false} />
               <XAxis dataKey="etiqueta" {...propsEjeXFechas(datosPorDia.length)} />
-              <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
-              <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} formatter={(value) => `${Number(value).toFixed(2)} kg`} />
-              <Legend wrapperStyle={{ fontWeight: 'bold' }} />
+              <YAxis {...propsEjeY} />
+              <Tooltip cursor={{ fill: 'rgba(16,185,129,0.08)' }} contentStyle={ESTILO_TOOLTIP} formatter={(value) => `${Number(value).toFixed(2)} kg`} />
+              <Legend iconType="circle" wrapperStyle={{ fontWeight: 600, fontSize: 13, paddingTop: 6 }} />
               {camposHabilitados.organicos && <Bar dataKey="organicos" name="Orgánicos" stackId="res" fill={colors.organicos} />}
               {camposHabilitados.inorganicos && <Bar dataKey="inorganicos" name="Inorgánicos" stackId="res" fill={colors.inorganicos} />}
               {camposHabilitados.otros && <Bar dataKey="otros" name="Otros" stackId="res" fill={colors.otros} radius={[6, 6, 0, 0]} />}
@@ -293,8 +444,26 @@ function GraficaResiduos({ registros, periodo, camposHabilitados }) {
       </div>
 
       {vista === 'evolucion' && datosPorDia.length === 0 && (
-        <p style={{ textAlign: 'center', color: '#6b7280', fontWeight: 'bold', fontSize: '13px', margin: '8px 0 0 0' }}>Aún no hay residuos registrados.</p>
+        <p style={{ textAlign: 'center', color: colors.muted, fontWeight: 600, fontSize: '13px', margin: '4px 0 8px 0' }}>Aún no hay residuos registrados.</p>
       )}
+    </TarjetaGrafica>
+  );
+}
+
+// Tarjeta de indicador (totales del periodo seleccionado)
+function TarjetaKpi({ icono, titulo, valor, unidad, color, fondo }) {
+  return (
+    <div className="eco-enter" style={{
+      flex: '1 1 210px', backgroundColor: '#fff', borderRadius: '20px', padding: '18px 20px', border: `1px solid ${colors.line}`,
+      boxShadow: '0 10px 26px -14px rgba(15,23,42,0.2)', display: 'flex', alignItems: 'center', gap: '14px'
+    }}>
+      <Insignia n={icono} color={color} fondo={fondo} size={46} />
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: colors.muted }}>{titulo}</div>
+        <div style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: '25px', fontWeight: 800, color: colors.ink, lineHeight: 1.15 }}>
+          {valor}<span style={{ fontSize: '13px', fontWeight: 600, color: colors.muted, marginLeft: '5px' }}>{unidad}</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -947,7 +1116,7 @@ function App() {
     if (!textoDirecto) setChatInput('');
 
     setTimeout(() => {
-      let respuestaBot = 'Si presentas problemas técnicos avanzados, por favor escribe a asistencia.ecotrack@gmail.com 📧';
+      let respuestaBot = 'Si presentas problemas técnicos avanzados, por favor escribe a asistencia.ecotrack@gmail.com';
 
       if (textoGuardado.includes('hola') || textoGuardado.includes('buenos') || textoGuardado.includes('buenas')) {
         respuestaBot = '¡Hola! Bienvenido al soporte de EcoTrack. Estoy aquí para resolver tus dudas sobre el acceso o el uso básico del sistema.';
@@ -964,7 +1133,7 @@ function App() {
       } else if (textoGuardado.includes('pdf') || textoGuardado.includes('reporte') || textoGuardado.includes('excel') || textoGuardado.includes('csv')) {
         respuestaBot = 'Puedes descargar tu reporte en PDF, CSV o Excel desde los botones en la parte superior del dashboard, eligiendo el periodo exacto que necesites: un día, varios días, una semana, un mes o un rango de fechas personalizado.';
       } else if (textoGuardado.includes('gracias')) {
-        respuestaBot = '¡Con gusto! Si te surge otra duda, aquí estaré. 🍃';
+        respuestaBot = '¡Con gusto! Si te surge otra duda, aquí estaré.';
       } else if (textoGuardado.includes('qué es') || textoGuardado.includes('ecotrack') || textoGuardado.includes('funciona')) {
         respuestaBot = 'EcoTrack es una plataforma diseñada para auditar y gestionar el impacto ecológico corporativo mediante el monitoreo de consumos y residuos.';
       }
@@ -1250,36 +1419,52 @@ function App() {
     }
   };
 
+  // ==========================================
+  // ESTILOS COMPARTIDOS DE LA INTERFAZ
+  // ==========================================
   const cardStyle = {
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     backdropFilter: 'blur(12px)',
-    padding: '25px',
-    borderRadius: '25px',
-    boxShadow: '0 10px 25px rgba(0,0,0,0.06)',
-    border: '1px solid #e5e7eb'
+    padding: '26px',
+    borderRadius: '24px',
+    boxShadow: '0 16px 36px -16px rgba(15,23,42,0.18)',
+    border: `1px solid ${colors.line}`
   };
+
+  // Tarjeta de panel con una franja de color arriba
+  const panelStyle = (color) => ({ ...cardStyle, backgroundColor: '#fff', borderTop: `4px solid ${color}`, minWidth: 0, boxSizing: 'border-box' });
+
+  const tituloPanel = (icono, texto, color, fondo) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+      <Insignia n={icono} color={color} fondo={fondo} size={40} />
+      <h3 style={{ margin: 0, color: colors.ink, fontWeight: 800, fontSize: '17px' }}>{texto}</h3>
+    </div>
+  );
 
   const renderEcoAlerta = () => {
     if (!alerta.mostrar) return null;
+    const ok = alerta.tipo === 'success';
     return (
-      <div style={{
-        position: 'fixed', top: '25px', right: '25px', zIndex: 9999, padding: '18px 26px', borderRadius: '16px',
-        backgroundColor: alerta.tipo === 'success' ? '#def7ec' : '#fde8e8',
-        color: alerta.tipo === 'success' ? '#03543f' : '#9b1c1c',
-        border: `3px solid ${alerta.tipo === 'success' ? colors.organicos : '#f8b4b4'}`,
-        boxShadow: '0 12px 30px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', gap: '14px',
-        fontWeight: 'bold', fontSize: '15px', maxWidth: '400px', fontFamily: 'sans-serif', animation: 'slideInRight 0.5s ease-out'
+      <div className="eco-root" style={{
+        position: 'fixed', top: '24px', right: '24px', zIndex: 9999, padding: '16px 18px', borderRadius: '18px',
+        backgroundColor: ok ? '#ecfdf5' : '#fef2f2', color: ok ? '#065f46' : '#991b1b',
+        border: `1px solid ${ok ? '#a7f3d0' : '#fecaca'}`, borderLeft: `6px solid ${ok ? colors.primary : '#ef4444'}`,
+        boxShadow: '0 18px 40px rgba(15,23,42,0.18)', display: 'flex', alignItems: 'flex-start', gap: '12px',
+        maxWidth: '400px', animation: 'slideInRight 0.45s ease-out'
       }}>
-        <span style={{ fontSize: '20px' }}>{alerta.tipo === 'success' ? '✅ ÉXITO:' : '⚠️ ERROR:'}</span>
-        <div style={{ flex: 1, textAlign: 'left', lineHeight: '1.4' }}>{alerta.mensaje}</div>
-        <button onClick={() => setAlerta({ ...alerta, mostrar: false })} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '18px', fontWeight: 'bold' }}>✕</button>
+        <Ico n={ok ? 'checkCircle' : 'alert'} s={22} style={{ marginTop: '1px' }} />
+        <div style={{ flex: 1, textAlign: 'left', lineHeight: '1.45', fontSize: '14px', fontWeight: 600 }}>
+          <div style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontWeight: 800, fontSize: '14px', marginBottom: '2px' }}>{ok ? 'Listo' : 'Revisa esto'}</div>
+          {alerta.mensaje}
+        </div>
+        <button onClick={() => setAlerta({ ...alerta, mostrar: false })} aria-label="Cerrar" style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, display: 'flex' }}><Ico n="x" s={18} /></button>
       </div>
     );
   };
 
   const baseInputStyle = {
-    padding: '14px', borderRadius: '10px', backgroundColor: colors.loginInputBg, color: colors.loginInputBlue,
-    fontWeight: 'bold', fontSize: '14px', outline: 'none', transition: 'border-color 0.2s, box-shadow 0.2s',
+    padding: '13px 14px', borderRadius: '12px', backgroundColor: colors.loginInputBg, color: colors.loginInputBlue,
+    fontWeight: 600, fontSize: '14px', outline: 'none', transition: 'border-color 0.2s, box-shadow 0.2s',
     boxSizing: 'border-box', border: '2px solid #bae6fd'
   };
 
@@ -1291,12 +1476,13 @@ function App() {
   if (!isLoggedIn) {
     const empresaElegidaRegistro = empresasParaRegistro.find(e => String(e.id) === String(empresaIdRegistro));
     return (
-      <div style={{
+      <div className="eco-root" style={{
         minHeight: '100vh', width: '100vw', display: 'flex', flexDirection: 'column',
         justifyContent: 'center', alignItems: 'center',
         background: 'linear-gradient(180deg, #7dd3fc 0%, #f0f9ff 70%, #ffffff 100%)',
         padding: '20px', boxSizing: 'border-box', position: 'relative', overflowX: 'hidden'
       }}>
+        <style>{GLOBAL_CSS}</style>
         <style>{`
           input:-webkit-autofill,
           input:-webkit-autofill:hover,
@@ -1324,7 +1510,7 @@ function App() {
         </div>
 
         <div style={{ backgroundColor: '#fff', padding: '40px', borderRadius: '25px', width: '100%', maxWidth: '400px', textAlign: 'center', boxShadow: '0 10px 40px rgba(0,100,200,0.1)', boxSizing: 'border-box', zIndex: 2 }}>
-          <h2 style={{ color: colors.aguaText, marginBottom: '20px', fontWeight: 'bold', fontSize: '24px' }}>{isRegistering ? 'Crear Cuenta Personal' : 'Acceso al Sistema'}</h2>
+          <h2 style={{ color: colors.aguaText, marginBottom: '20px', fontWeight: 800, fontSize: '24px' }}>{isRegistering ? 'Crear Cuenta Personal' : 'Acceso al Sistema'}</h2>
 
           <form style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
             {isRegistering && (
@@ -1361,7 +1547,7 @@ function App() {
               </p>
             )}
 
-            <button disabled={isLoggingIn} onClick={async () => {
+            <button className="eco-btn" disabled={isLoggingIn} onClick={async () => {
               const correoValido = formData.correo.trim();
               const passwordValida = formData.password.trim();
 
@@ -1445,7 +1631,7 @@ function App() {
               } finally {
                 setIsLoggingIn(false);
               }
-            }} type="button" style={{ padding: '14px', background: isLoggingIn ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: isLoggingIn ? 'not-allowed' : 'pointer', fontWeight: 'bold', marginTop: '10px', fontSize: '16px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+            }} type="button" style={{ padding: '14px', background: isLoggingIn ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '12px', cursor: isLoggingIn ? 'not-allowed' : 'pointer', fontWeight: 700, marginTop: '10px', fontSize: '16px', boxShadow: '0 8px 18px -8px rgba(22,163,74,0.7)' }}>
               {isLoggingIn ? 'Procesando...' : (isRegistering ? 'REGISTRARSE' : 'INICIAR SESIÓN')}
             </button>
           </form>
@@ -1472,61 +1658,61 @@ function App() {
         <div className="beneficios-row">
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '200px' }}>
             <img src="/ahorro.png" alt="Ahorro de recursos" style={{ width: '70px', height: '70px', marginBottom: '15px', objectFit: 'contain' }} />
-            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 'bold', color: colors.aguaText, letterSpacing: '0.5px' }}>AHORRO DE RECURSOS</h3>
+            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 800, color: colors.aguaText, letterSpacing: '0.5px' }}>AHORRO DE RECURSOS</h3>
             <p style={{ fontSize: '13px', lineHeight: '1.4', opacity: '0.9', margin: 0 }}>Identifica y reduce consumos innecesarios para disminuir costos operativos.</p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '200px' }}>
             <img src="/destaca.png" alt="Cumplimiento Normativo" style={{ width: '70px', height: '70px', marginBottom: '15px', objectFit: 'contain' }} />
-            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 'bold', color: colors.aguaText, letterSpacing: '0.5px' }}>CUMPLE Y DESTACA</h3>
+            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 800, color: colors.aguaText, letterSpacing: '0.5px' }}>CUMPLE Y DESTACA</h3>
             <p style={{ fontSize: '13px', lineHeight: '1.4', opacity: '0.9', margin: 0 }}>Facilita el cumplimiento normativo y mejora drásticamente tu imagen sostenible.</p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '200px' }}>
             <img src="/decisiones.png" alt="Decisiones Estratégicas" style={{ width: '70px', height: '70px', marginBottom: '15px', objectFit: 'contain' }} />
-            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 'bold', color: colors.aguaText, letterSpacing: '0.5px' }}>DECISIONES INTELIGENTES</h3>
+            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 800, color: colors.aguaText, letterSpacing: '0.5px' }}>DECISIONES INTELIGENTES</h3>
             <p style={{ fontSize: '13px', lineHeight: '1.4', opacity: '0.9', margin: 0 }}>Datos claros y en tiempo real para mejores decisiones gerenciales.</p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '200px' }}>
             <img src="/nube.png" alt="Acceso Centralizado" style={{ width: '70px', height: '70px', marginBottom: '15px', objectFit: 'contain' }} />
-            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 'bold', color: colors.aguaText, letterSpacing: '0.5px' }}>FÁCIL Y ACCESIBLE</h3>
+            <h3 style={{ fontSize: '15px', marginBottom: '10px', fontWeight: 800, color: colors.aguaText, letterSpacing: '0.5px' }}>FÁCIL Y ACCESIBLE</h3>
             <p style={{ fontSize: '13px', lineHeight: '1.4', opacity: '0.9', margin: 0 }}>Plataforma en la nube moderna, accesible desde cualquier lugar y escalable.</p>
           </div>
         </div>
 
-        <div style={{ position: 'fixed', bottom: '30px', right: '30px', zIndex: 1000, fontFamily: 'sans-serif' }}>
+        <div style={{ position: 'fixed', bottom: '30px', right: '30px', zIndex: 1000 }}>
           {isChatOpen ? (
-            <div style={{ width: '340px', maxWidth: 'calc(100vw - 40px)', height: '480px', backgroundColor: '#fff', borderRadius: '20px', boxShadow: '0 15px 35px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: `2px solid ${colors.primary}` }}>
-              <div style={{ backgroundColor: '#064e3b', color: '#fff', padding: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '22px' }}>🍃</span>
+            <div style={{ width: '340px', maxWidth: 'calc(100vw - 40px)', height: '480px', backgroundColor: '#fff', borderRadius: '22px', boxShadow: '0 24px 50px rgba(15,23,42,0.28)', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: `1px solid ${colors.line}` }}>
+              <div style={{ background: 'linear-gradient(120deg, #064e3b, #0f766e)', color: '#fff', padding: '16px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <span style={{ width: 40, height: 40, borderRadius: 14, background: 'rgba(255,255,255,0.16)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Ico n="leaf" s={22} /></span>
                   <div style={{ textAlign: 'left' }}>
-                    <div style={{ fontWeight: 'bold', fontSize: '15px' }}>Asistente de Soporte</div>
-                    <div style={{ fontSize: '12px', opacity: 0.85 }}>En línea ahora</div>
+                    <div style={{ fontWeight: 800, fontSize: '15px', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Asistente de Soporte</div>
+                    <div style={{ fontSize: '12px', opacity: 0.9, display: 'flex', alignItems: 'center', gap: '6px' }}><span className="eco-live" style={{ width: 7, height: 7 }} /> En línea ahora</div>
                   </div>
                 </div>
-                <button onClick={() => setIsChatOpen(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', fontSize: '20px', fontWeight: 'bold' }}>✕</button>
+                <button onClick={() => setIsChatOpen(false)} aria-label="Cerrar chat" style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}><Ico n="x" s={20} /></button>
               </div>
 
-              <div style={{ flex: 1, padding: '18px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', backgroundColor: '#f9fafb' }}>
+              <div style={{ flex: 1, padding: '18px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', backgroundColor: '#f8fafc' }}>
                 {chatMessages.map((msg, index) => (
-                  <div key={index} style={{ alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', padding: '12px 16px', borderRadius: '14px', fontSize: '14px', lineHeight: '1.5', textAlign: 'left', backgroundColor: msg.sender === 'user' ? colors.primary : '#e5e7eb', color: msg.sender === 'user' ? '#fff' : '#1f2937', fontWeight: msg.sender === 'user' ? 'bold' : 'normal', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+                  <div key={index} style={{ alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', padding: '12px 16px', borderRadius: msg.sender === 'user' ? '16px 16px 4px 16px' : '16px 16px 16px 4px', fontSize: '14px', lineHeight: '1.5', textAlign: 'left', backgroundColor: msg.sender === 'user' ? colors.primary : '#fff', color: msg.sender === 'user' ? '#fff' : '#1f2937', fontWeight: msg.sender === 'user' ? 600 : 400, boxShadow: '0 2px 6px rgba(15,23,42,0.08)' }}>
                     {msg.text}
                   </div>
                 ))}
               </div>
 
-              <div style={{ display: 'flex', gap: '6px', padding: '8px 12px', overflowX: 'auto', backgroundColor: '#f3f4f6', borderTop: '1px solid #e5e7eb' }}>
+              <div style={{ display: 'flex', gap: '6px', padding: '8px 12px', overflowX: 'auto', backgroundColor: '#f1f5f9', borderTop: '1px solid #e5e7eb' }}>
                 {['Olvidé mi contraseña', '¿Qué es EcoTrack?', '¿Cómo agrego una empresa?', '¿Cómo funcionan los sensores?'].map(text => (
-                  <button key={text} onClick={() => gestionarEnvioMensaje(text)} style={{ whiteSpace: 'nowrap', padding: '7px 12px', borderRadius: '20px', border: `2px solid ${colors.primary}`, background: '#fff', color: colors.primary, fontSize: '12px', cursor: 'pointer', fontWeight: 'bold', transition: 'all 0.2s' }}>{text}</button>
+                  <button className="eco-btn" key={text} onClick={() => gestionarEnvioMensaje(text)} style={{ whiteSpace: 'nowrap', padding: '7px 12px', borderRadius: '20px', border: `1.5px solid ${colors.primary}`, background: '#fff', color: colors.primary, fontSize: '12px', cursor: 'pointer', fontWeight: 700 }}>{text}</button>
                 ))}
               </div>
 
               <div style={{ padding: '12px', display: 'flex', gap: '10px', backgroundColor: '#fff', borderTop: '1px solid #e5e7eb' }}>
-                <input type="text" placeholder="Escribe tu consulta..." value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') gestionarEnvioMensaje(); }} style={{ flex: 1, minWidth: 0, padding: '12px', borderRadius: '10px', border: '2px solid #ddd', fontSize: '14px', outline: 'none', color: '#1f2937', fontWeight: 'bold' }} />
-                <button onClick={() => gestionarEnvioMensaje()} style={{ backgroundColor: colors.primary, color: '#fff', border: 'none', padding: '0 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>Enviar</button>
+                <input type="text" placeholder="Escribe tu consulta..." value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') gestionarEnvioMensaje(); }} style={{ flex: 1, minWidth: 0, padding: '12px', borderRadius: '12px', border: '2px solid #e2e8f0', fontSize: '14px', outline: 'none', color: '#1f2937', fontWeight: 600 }} />
+                <button className="eco-btn" onClick={() => gestionarEnvioMensaje()} style={{ backgroundColor: colors.primary, color: '#fff', border: 'none', padding: '0 18px', borderRadius: '12px', cursor: 'pointer', fontWeight: 700, fontSize: '14px' }}>Enviar</button>
               </div>
             </div>
           ) : (
-            <button onClick={() => setIsChatOpen(true)} style={{ width: '80px', height: '80px', borderRadius: '50%', backgroundColor: colors.primary, color: '#fff', border: 'none', cursor: 'pointer', fontSize: '36px', display: 'flex', justifyContent: 'center', alignItems: 'center', boxShadow: '0 6px 20px rgba(22, 163, 74, 0.5)' }}>💬</button>
+            <button className="eco-btn" onClick={() => setIsChatOpen(true)} aria-label="Abrir chat de soporte" style={{ width: '72px', height: '72px', borderRadius: '50%', background: 'linear-gradient(135deg, #22c55e, #0f766e)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', boxShadow: '0 12px 28px rgba(22, 163, 74, 0.5)' }}><Ico n="chat" s={32} /></button>
           )}
         </div>
       </div>
@@ -1539,19 +1725,22 @@ function App() {
   if (isLoggedIn && userRol === 'user' && estadoAcceso !== 'aprobado') {
     const esRechazado = estadoAcceso === 'rechazado';
     return (
-      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px', boxSizing: 'border-box', backgroundColor: esRechazado ? '#fef2f2' : '#fffbeb' }}>
+      <div className="eco-root" style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px', boxSizing: 'border-box', background: esRechazado ? 'linear-gradient(135deg, #fef2f2, #fff7ed)' : 'linear-gradient(135deg, #fffbeb, #f0f9ff)' }}>
+        <style>{GLOBAL_CSS}</style>
         {renderEcoAlerta()}
-        <div style={{ ...cardStyle, width: '100%', maxWidth: '440px', textAlign: 'center', padding: '40px 25px', border: `3px solid ${esRechazado ? '#ef4444' : '#f59e0b'}` }}>
-          <div style={{ fontSize: '48px', marginBottom: '10px' }}>{esRechazado ? '🚫' : '⏳'}</div>
-          <h2 style={{ color: esRechazado ? '#b91c1c' : '#b45309', fontWeight: 'bold', fontSize: '22px', marginBottom: '15px' }}>
+        <div className="eco-enter" style={{ ...cardStyle, width: '100%', maxWidth: '460px', textAlign: 'center', padding: '42px 28px', borderTop: `5px solid ${esRechazado ? '#ef4444' : '#f59e0b'}` }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <Insignia n={esRechazado ? 'ban' : 'clock'} color={esRechazado ? '#b91c1c' : '#b45309'} fondo={esRechazado ? '#fee2e2' : '#fef3c7'} size={72} />
+          </div>
+          <h2 style={{ color: esRechazado ? '#b91c1c' : '#b45309', fontWeight: 800, fontSize: '23px', marginBottom: '14px' }}>
             {esRechazado ? 'Acceso rechazado' : 'Cuenta pendiente de aprobación'}
           </h2>
-          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '25px' }}>
+          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '26px' }}>
             {esRechazado
               ? 'El administrador de tu empresa rechazó tu solicitud de acceso. Contáctalo directamente si crees que fue un error.'
               : 'Tu cuenta todavía no ha sido aprobada por el administrador de tu empresa. Inténtalo de nuevo más tarde.'}
           </p>
-          <button onClick={handleLogout} style={{ background: '#6b7280', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cerrar Sesión</button>
+          <button className="eco-btn" onClick={handleLogout} style={boton('#475569', { padding: '12px 24px', fontSize: '14px' })}><Ico n="logout" s={16} /> Cerrar sesión</button>
         </div>
       </div>
     );
@@ -1572,239 +1761,255 @@ function App() {
     const empresasMatriz = empresasGlobal.filter(e => !e.empresa_padre_id);
 
     const estiloTarjetaStat = (color) => ({
-      flex: '1 1 160px', backgroundColor: '#fff', borderRadius: '16px', padding: '16px 18px',
-      border: `2px solid ${color}`, boxShadow: '0 4px 10px rgba(0,0,0,0.05)'
+      flex: '1 1 170px', backgroundColor: '#fff', borderRadius: '18px', padding: '16px 18px',
+      border: `1px solid ${colors.line}`, borderLeft: `6px solid ${color}`, boxShadow: '0 10px 24px -14px rgba(15,23,42,0.2)'
     });
+    const etiquetaStat = { fontSize: '13px', fontWeight: 600, color: colors.muted };
+    const numeroStat = (color) => ({ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: '28px', fontWeight: 800, color });
 
-    const insignia = (texto, fondo, color) => (
-      <span style={{ display: 'inline-block', marginTop: '4px', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 'bold', backgroundColor: fondo, color }}>{texto}</span>
+    const insignia = (contenido, fondo, color) => (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginTop: '4px', padding: '4px 11px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, backgroundColor: fondo, color }}>{contenido}</span>
     );
 
     return (
-      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '40px 20px', boxSizing: 'border-box', background: 'linear-gradient(135deg, #e0f2fe 0%, #ecfdf5 100%)' }}>
+      <div className="eco-root" style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '36px 20px', boxSizing: 'border-box', background: 'linear-gradient(160deg, #e0f2fe 0%, #f0fdf4 55%, #f8fafc 100%)' }}>
+        <style>{GLOBAL_CSS}</style>
         {renderEcoAlerta()}
-        <div style={{ ...cardStyle, width: '100%', maxWidth: '1100px', boxSizing: 'border-box', border: `3px solid ${colors.primary}` }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '6px' }}>
-            <h2 style={{ color: colors.organicosText, fontWeight: 'bold', fontSize: '26px', margin: 0 }}>🌐 Panel Global — Super Admin</h2>
-            <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '12px 22px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 3px 5px rgba(239, 68, 68, 0.3)' }}>Cerrar Sesión</button>
-          </div>
-          <p style={{ color: '#4b5563', fontSize: '14px', marginBottom: '20px' }}>
-            Hola, {userData.nombre}. Desde aquí ves todas las empresas y sucursales de EcoTrack, sin pertenecer a ninguna en particular.
-          </p>
-
-          {empresasSinAdmin.length > 0 && (
-            <div style={{ marginBottom: '22px', padding: '16px 18px', borderRadius: '16px', backgroundColor: '#fffbeb', border: '3px solid #f59e0b' }}>
-              <div style={{ fontWeight: 'bold', color: '#b45309', fontSize: '15px', marginBottom: '6px' }}>
-                ⚠️ {empresasSinAdmin.length === 1 ? '1 empresa no tiene administrador' : `${empresasSinAdmin.length} empresas no tienen administrador`}
+        <div style={{ width: '100%', maxWidth: '1150px' }}>
+          <div className="eco-enter" style={{ background: 'linear-gradient(120deg, #15803d 0%, #0f766e 55%, #0369a1 100%)', borderRadius: '28px', padding: '28px 30px', color: '#fff', position: 'relative', overflow: 'hidden', boxShadow: '0 24px 44px -16px rgba(15,118,110,0.55)', marginBottom: '22px' }}>
+            <div style={{ position: 'absolute', right: '-50px', top: '-60px', width: '220px', height: '220px', borderRadius: '50%', background: 'rgba(255,255,255,0.09)' }} />
+            <div style={{ position: 'absolute', right: '110px', bottom: '-80px', width: '170px', height: '170px', borderRadius: '50%', background: 'rgba(255,255,255,0.07)' }} />
+            <div style={{ position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <span style={{ width: 56, height: 56, borderRadius: 18, background: 'rgba(255,255,255,0.18)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Ico n="globe" s={28} /></span>
+                <div>
+                  <h2 style={{ margin: 0, fontWeight: 800, fontSize: '27px' }}>Panel global de EcoTrack</h2>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '14px', opacity: 0.92 }}>Hola, {userData.nombre}. Aquí ves todas las empresas y sucursales, sin pertenecer a ninguna en particular.</p>
+                </div>
               </div>
-              <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#92400e', lineHeight: '1.5' }}>
-                Mientras no tengan uno, nadie aprueba a sus usuarios ni lleva su control. Asígnales un administrador (nuevo o uno de sus usuarios registrados) con un clic.
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                {empresasSinAdmin.map(emp => (
-                  <button key={emp.id} onClick={() => abrirAsignarAdmin(emp)} style={{ background: '#f59e0b', color: '#fff', border: 'none', padding: '10px 16px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
-                    👤 Asignar admin a {emp.nombre_comercial}
-                    {Number(emp.total_pendientes) > 0 ? ` (${emp.total_pendientes} pendiente${Number(emp.total_pendientes) === 1 ? '' : 's'})` : ''}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '28px' }}>
-            <div style={estiloTarjetaStat(colors.primary)}>
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>EMPRESAS Y SUCURSALES</div>
-              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.organicosText }}>{empresasGlobal.length}</div>
-            </div>
-            <div style={estiloTarjetaStat(colors.aguaText)}>
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>USUARIOS APROBADOS</div>
-              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.aguaText }}>{totalesGlobal.usuarios}</div>
-            </div>
-            <div style={estiloTarjetaStat('#f59e0b')}>
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>SOLICITUDES PENDIENTES</div>
-              <div style={{ fontSize: '26px', fontWeight: 'bold', color: '#b45309' }}>{totalesGlobal.pendientes}</div>
-            </div>
-            <div style={estiloTarjetaStat(empresasSinAdmin.length > 0 ? '#ef4444' : colors.primary)}>
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>SIN ADMINISTRADOR</div>
-              <div style={{ fontSize: '26px', fontWeight: 'bold', color: empresasSinAdmin.length > 0 ? '#b91c1c' : colors.organicosText }}>{empresasSinAdmin.length}</div>
-            </div>
-            <div style={estiloTarjetaStat(colors.organicos)}>
-              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>REGISTROS DE CONSUMO</div>
-              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.organicosText }}>{totalesGlobal.registros}</div>
+              <button className="eco-btn" onClick={handleLogout} style={boton('rgba(255,255,255,0.16)', { border: '1.5px solid rgba(255,255,255,0.5)', boxShadow: 'none', padding: '11px 20px' })}><Ico n="logout" s={16} /> Cerrar sesión</button>
             </div>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 'bold', color: '#374151', marginBottom: '10px', cursor: 'pointer' }}>
-            <input type="checkbox" checked={filtroSinAdmin} onChange={(e) => setFiltroSinAdmin(e.target.checked)} />
-            Mostrar solo empresas sin administrador
-          </label>
+          <div style={{ ...cardStyle, boxSizing: 'border-box', backgroundColor: 'rgba(255,255,255,0.7)' }}>
+            {empresasSinAdmin.length > 0 && (
+              <div style={{ marginBottom: '22px', padding: '18px 20px', borderRadius: '18px', backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderLeft: '6px solid #f59e0b' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, color: '#b45309', fontSize: '15px', marginBottom: '6px' }}>
+                  <Ico n="alert" s={18} />
+                  {empresasSinAdmin.length === 1 ? '1 empresa no tiene administrador' : `${empresasSinAdmin.length} empresas no tienen administrador`}
+                </div>
+                <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#92400e', lineHeight: '1.5' }}>
+                  Mientras no tengan uno, nadie aprueba a sus usuarios ni lleva su control. Asígnales un administrador (nuevo o uno de sus usuarios registrados) con un clic.
+                </p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                  {empresasSinAdmin.map(emp => (
+                    <button className="eco-btn" key={emp.id} onClick={() => abrirAsignarAdmin(emp)} style={boton('#f59e0b')}>
+                      <Ico n="user" s={15} /> Asignar admin a {emp.nombre_comercial}
+                      {Number(emp.total_pendientes) > 0 ? ` (${emp.total_pendientes} pendiente${Number(emp.total_pendientes) === 1 ? '' : 's'})` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {cargandoGlobal ? (
-            <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando panel global...</p>
-          ) : (
-            <div style={{ backgroundColor: '#fff', border: `3px solid ${colors.agua}`, borderRadius: '20px', padding: '18px', marginBottom: '28px', width: '100%', overflowX: 'auto', boxSizing: 'border-box' }}>
-              <table style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', textAlign: 'center' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
-                    <th style={{ padding: '12px', textAlign: 'left' }}>Empresa</th>
-                    <th style={{ padding: '12px', textAlign: 'left' }}>Administrador(es)</th>
-                    <th style={{ padding: '12px' }}>Usuarios</th>
-                    <th style={{ padding: '12px' }}>Pendientes</th>
-                    <th style={{ padding: '12px' }}>Registros</th>
-                    <th style={{ padding: '12px' }}>Último registro</th>
-                    <th style={{ padding: '12px' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {empresasVisibles.length === 0 ? (
-                    <tr><td colSpan={7} style={{ padding: '20px', color: '#6b7280', fontWeight: 'bold' }}>{filtroSinAdmin ? 'Todas las empresas tienen administrador. 🎉' : 'No hay empresas registradas todavía.'}</td></tr>
-                  ) : empresasVisibles.map(emp => {
-                    const sinAdmin = empresaSinAdmin(emp);
-                    const admins = Array.isArray(emp.admins) ? emp.admins : [];
-                    return (
-                      <tr key={emp.id} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: sinAdmin ? '#fffbeb' : 'transparent' }}>
-                        <td style={{ padding: '12px', textAlign: 'left', fontWeight: 'bold', color: '#111827' }}>
-                          {emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}
-                          {emp.ciudad && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'normal' }}>{emp.ciudad}</div>}
-                          {Number(emp.total_sucursales) > 0 && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'normal' }}>{emp.total_sucursales} sucursal(es)</div>}
-                        </td>
-                        <td style={{ padding: '12px', textAlign: 'left', fontSize: '13px' }}>
-                          {admins.length > 0 ? admins.map(a => (
-                            <div key={a.id}>
-                              <span style={{ fontWeight: 'bold', color: '#111827' }}>{a.nombre}</span>
-                              <span style={{ color: '#6b7280' }}> · {a.correo}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '26px' }}>
+              <div style={estiloTarjetaStat(colors.primary)}>
+                <div style={etiquetaStat}>Empresas y sucursales</div>
+                <div style={numeroStat(colors.organicosText)}>{empresasGlobal.length}</div>
+              </div>
+              <div style={estiloTarjetaStat(colors.agua)}>
+                <div style={etiquetaStat}>Usuarios aprobados</div>
+                <div style={numeroStat(colors.aguaText)}>{totalesGlobal.usuarios}</div>
+              </div>
+              <div style={estiloTarjetaStat('#f59e0b')}>
+                <div style={etiquetaStat}>Solicitudes pendientes</div>
+                <div style={numeroStat('#b45309')}>{totalesGlobal.pendientes}</div>
+              </div>
+              <div style={estiloTarjetaStat(empresasSinAdmin.length > 0 ? '#ef4444' : colors.primary)}>
+                <div style={etiquetaStat}>Sin administrador</div>
+                <div style={numeroStat(empresasSinAdmin.length > 0 ? '#b91c1c' : colors.organicosText)}>{empresasSinAdmin.length}</div>
+              </div>
+              <div style={estiloTarjetaStat(colors.organicos)}>
+                <div style={etiquetaStat}>Registros de consumo</div>
+                <div style={numeroStat(colors.organicosText)}>{totalesGlobal.registros}</div>
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '12px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={filtroSinAdmin} onChange={(e) => setFiltroSinAdmin(e.target.checked)} />
+              Mostrar solo empresas sin administrador
+            </label>
+
+            {cargandoGlobal ? (
+              <p style={{ color: '#6b7280', fontWeight: 600 }}>Cargando panel global...</p>
+            ) : (
+              <div style={{ backgroundColor: '#fff', border: `1px solid ${colors.line}`, borderRadius: '20px', padding: '8px 14px 14px', marginBottom: '26px', width: '100%', overflowX: 'auto', boxSizing: 'border-box', boxShadow: '0 10px 26px -16px rgba(15,23,42,0.2)' }}>
+                <table style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', textAlign: 'center' }}>
+                  <thead>
+                    <tr style={theadEstilo}>
+                      <th style={{ ...thEstilo, textAlign: 'left' }}>Empresa</th>
+                      <th style={{ ...thEstilo, textAlign: 'left' }}>Administrador(es)</th>
+                      <th style={thEstilo}>Usuarios</th>
+                      <th style={thEstilo}>Pendientes</th>
+                      <th style={thEstilo}>Registros</th>
+                      <th style={thEstilo}>Último registro</th>
+                      <th style={thEstilo}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {empresasVisibles.length === 0 ? (
+                      <tr><td colSpan={7} style={{ padding: '24px', color: '#6b7280', fontWeight: 600 }}>{filtroSinAdmin ? 'Todas las empresas tienen administrador.' : 'No hay empresas registradas todavía.'}</td></tr>
+                    ) : empresasVisibles.map(emp => {
+                      const sinAdmin = empresaSinAdmin(emp);
+                      const admins = Array.isArray(emp.admins) ? emp.admins : [];
+                      return (
+                        <tr className="eco-row" key={emp.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: sinAdmin ? '#fffbeb' : 'transparent' }}>
+                          <td style={{ padding: '12px', textAlign: 'left', fontWeight: 700, color: colors.ink }}>
+                            {emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}
+                            {emp.ciudad && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 400 }}>{emp.ciudad}</div>}
+                            {Number(emp.total_sucursales) > 0 && <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: 400 }}>{emp.total_sucursales} sucursal(es)</div>}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'left', fontSize: '13px' }}>
+                            {admins.length > 0 ? admins.map(a => (
+                              <div key={a.id}>
+                                <span style={{ fontWeight: 700, color: colors.ink }}>{a.nombre}</span>
+                                <span style={{ color: '#6b7280' }}> · {a.correo}</span>
+                              </div>
+                            )) : sinAdmin
+                              ? insignia(<><Ico n="alert" s={12} /> Sin administrador</>, '#fef3c7', '#b45309')
+                              : insignia('La administra la matriz', '#e0f2fe', '#0369a1')}
+                          </td>
+                          <td style={{ padding: '12px', fontWeight: 700, color: colors.aguaText }}>{emp.total_usuarios}</td>
+                          <td style={{ padding: '12px', fontWeight: 700, color: Number(emp.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{emp.total_pendientes}</td>
+                          <td style={{ padding: '12px', fontWeight: 700, color: colors.organicosText }}>{emp.total_registros}</td>
+                          <td style={{ padding: '12px', fontSize: '13px', color: '#4b5563' }}>{emp.ultimo_registro ? formatearFecha(emp.ultimo_registro) : '—'}</td>
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                              <button
+                                className="eco-btn"
+                                onClick={() => abrirAsignarAdmin(emp)}
+                                style={boton(sinAdmin ? '#f59e0b' : colors.aguaText, { padding: '8px 12px' })}
+                              >
+                                <Ico n="user" s={14} /> {admins.length > 0 ? 'Agregar admin' : 'Asignar admin'}
+                              </button>
+                              <button
+                                className="eco-btn"
+                                onClick={() => {
+                                  setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad, camposHabilitados: emp.campos_habilitados || CAMPOS_DEFECTO });
+                                  setHasCompany(true);
+                                }}
+                                style={boton(colors.primary, { padding: '8px 14px' })}
+                              >
+                                Entrar
+                              </button>
+                              <button
+                                className="eco-btn"
+                                onClick={() => eliminarEmpresaGlobal(emp)}
+                                style={boton('#ef4444', { padding: '8px 12px' })}
+                              >
+                                <Ico n="trash" s={14} /> Eliminar
+                              </button>
                             </div>
-                          )) : sinAdmin
-                            ? insignia('⚠️ Sin administrador', '#fef3c7', '#b45309')
-                            : insignia('La administra la matriz', '#e0f2fe', '#0369a1')}
-                        </td>
-                        <td style={{ padding: '12px', fontWeight: 'bold', color: colors.aguaText }}>{emp.total_usuarios}</td>
-                        <td style={{ padding: '12px', fontWeight: 'bold', color: Number(emp.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{emp.total_pendientes}</td>
-                        <td style={{ padding: '12px', fontWeight: 'bold', color: colors.organicosText }}>{emp.total_registros}</td>
-                        <td style={{ padding: '12px', fontSize: '13px', color: '#4b5563' }}>{emp.ultimo_registro ? formatearFecha(emp.ultimo_registro) : '—'}</td>
-                        <td style={{ padding: '12px' }}>
-                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                            <button
-                              onClick={() => abrirAsignarAdmin(emp)}
-                              style={{ background: sinAdmin ? '#f59e0b' : colors.aguaText, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
-                            >
-                              👤 {admins.length > 0 ? 'Agregar admin' : 'Asignar admin'}
-                            </button>
-                            <button
-                              onClick={() => {
-                                setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad, camposHabilitados: emp.campos_habilitados || CAMPOS_DEFECTO });
-                                setHasCompany(true);
-                              }}
-                              style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
-                            >
-                              Entrar
-                            </button>
-                            <button
-                              onClick={() => eliminarEmpresaGlobal(emp)}
-                              style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
-                            >
-                              🗑️ Eliminar
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px' }}>
-            {mostrarFormNuevaEmpresa ? (
-              <div style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-                <h4 style={{ marginTop: 0, color: colors.organicosText }}>➕ Registrar nueva empresa o sucursal</h4>
-                <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                  value={nuevaEmpresa.nombreComercial}
-                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
-                <input type="text" placeholder="RFC (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                  value={nuevaEmpresa.rfc}
-                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
-                <input type="text" placeholder="Ciudad (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                  value={nuevaEmpresa.ciudad}
-                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
-                <select style={{ ...loginInputStyle, marginBottom: '18px', cursor: 'pointer' }}
-                  value={nuevaEmpresa.empresaPadreId}
-                  onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, empresaPadreId: e.target.value })}>
-                  <option value="">Es una empresa principal (sin matriz)</option>
-                  {empresasMatriz.map(emp => (
-                    <option key={emp.id} value={emp.id}>Es sucursal de: {emp.nombre_comercial}</option>
-                  ))}
-                </select>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
-                    {creandoEmpresa ? 'Creando...' : '✔️ Guardar'}
-                  </button>
-                  <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
-                </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ) : (
-              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ flex: '1 1 300px', padding: '16px', background: '#fff', color: colors.primary, border: `3px dashed ${colors.primary}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
-                ➕ Registrar nueva empresa o sucursal
-              </button>
             )}
 
-            {mostrarFormCrearAdmin ? (
-              <div ref={formAdminRef} style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-                <h4 style={{ marginTop: 0, color: colors.aguaText }}>👤 Asignar administrador a una empresa</h4>
-                <select style={{ ...loginInputStyle, marginBottom: '12px', cursor: 'pointer' }}
-                  value={formCrearAdmin.empresaId}
-                  onChange={(e) => {
-                    setFormCrearAdmin({ ...formCrearAdmin, empresaId: e.target.value });
-                    cargarCandidatos(e.target.value);
-                  }}>
-                  <option value="">Selecciona la empresa...</option>
-                  {empresasGlobal.map(emp => (
-                    <option key={emp.id} value={emp.id}>{emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}</option>
-                  ))}
-                </select>
-
-                {formCrearAdmin.empresaId && candidatosAdmin.length > 0 && (
-                  <div style={{ marginBottom: '16px', padding: '12px', borderRadius: '12px', backgroundColor: '#ecfdf5', border: '2px solid #a7f3d0' }}>
-                    <div style={{ fontWeight: 'bold', fontSize: '13px', color: colors.organicosText, marginBottom: '8px' }}>
-                      Promover a un usuario que ya se registró en esta empresa:
-                    </div>
-                    {candidatosAdmin.map(u => (
-                      <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '6px 0', borderBottom: '1px solid #d1fae5' }}>
-                        <div style={{ fontSize: '12px' }}>
-                          <strong>{u.nombre}</strong> · {u.correo}
-                          {u.estado_acceso !== 'aprobado' && <span style={{ color: '#b45309' }}> ({u.estado_acceso})</span>}
-                        </div>
-                        <button onClick={() => promoverCandidato(u)} style={{ background: colors.primary, color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>⬆️ Hacer admin</button>
-                      </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
+              {mostrarFormNuevaEmpresa ? (
+                <div style={{ flex: '1 1 300px', padding: '22px', borderRadius: '20px', backgroundColor: '#fff', border: `1px solid ${colors.line}`, textAlign: 'left', boxShadow: '0 10px 26px -16px rgba(15,23,42,0.2)' }}>
+                  <h4 style={{ marginTop: 0, color: colors.organicosText, fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}><Ico n="plus" s={18} /> Registrar nueva empresa o sucursal</h4>
+                  <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                    value={nuevaEmpresa.nombreComercial}
+                    onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
+                  <input type="text" placeholder="RFC (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                    value={nuevaEmpresa.rfc}
+                    onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
+                  <input type="text" placeholder="Ciudad (opcional)" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                    value={nuevaEmpresa.ciudad}
+                    onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
+                  <select style={{ ...loginInputStyle, marginBottom: '18px', cursor: 'pointer' }}
+                    value={nuevaEmpresa.empresaPadreId}
+                    onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, empresaPadreId: e.target.value })}>
+                    <option value="">Es una empresa principal (sin matriz)</option>
+                    {empresasMatriz.map(emp => (
+                      <option key={emp.id} value={emp.id}>Es sucursal de: {emp.nombre_comercial}</option>
                     ))}
+                  </select>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button className="eco-btn" disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={boton(colors.primary, { flex: 1, padding: '14px', fontSize: '14px' })}>
+                      <Ico n="check" s={16} /> {creandoEmpresa ? 'Creando...' : 'Guardar'}
+                    </button>
+                    <button className="eco-btn" onClick={() => setMostrarFormNuevaEmpresa(false)} style={boton('#94a3b8', { padding: '14px 18px', fontSize: '14px' })}>Cancelar</button>
                   </div>
-                )}
+                </div>
+              ) : (
+                <button className="eco-btn" onClick={() => setMostrarFormNuevaEmpresa(true)} style={botonFantasma(colors.primary, { flex: '1 1 300px' })}>
+                  <Ico n="plus" s={18} /> Registrar nueva empresa o sucursal
+                </button>
+              )}
 
-                <div style={{ fontWeight: 'bold', fontSize: '13px', color: colors.aguaText, marginBottom: '8px' }}>
-                  {candidatosAdmin.length > 0 ? 'O crea una cuenta de administrador nueva:' : 'Crear una cuenta de administrador nueva:'}
+              {mostrarFormCrearAdmin ? (
+                <div ref={formAdminRef} style={{ flex: '1 1 300px', padding: '22px', borderRadius: '20px', backgroundColor: '#fff', border: `1px solid ${colors.line}`, textAlign: 'left', boxShadow: '0 10px 26px -16px rgba(15,23,42,0.2)' }}>
+                  <h4 style={{ marginTop: 0, color: colors.aguaText, fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}><Ico n="user" s={18} /> Asignar administrador a una empresa</h4>
+                  <select style={{ ...loginInputStyle, marginBottom: '12px', cursor: 'pointer' }}
+                    value={formCrearAdmin.empresaId}
+                    onChange={(e) => {
+                      setFormCrearAdmin({ ...formCrearAdmin, empresaId: e.target.value });
+                      cargarCandidatos(e.target.value);
+                    }}>
+                    <option value="">Selecciona la empresa...</option>
+                    {empresasGlobal.map(emp => (
+                      <option key={emp.id} value={emp.id}>{emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}</option>
+                    ))}
+                  </select>
+
+                  {formCrearAdmin.empresaId && candidatosAdmin.length > 0 && (
+                    <div style={{ marginBottom: '16px', padding: '14px', borderRadius: '14px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0' }}>
+                      <div style={{ fontWeight: 700, fontSize: '13px', color: colors.organicosText, marginBottom: '8px' }}>
+                        Promover a un usuario que ya se registró en esta empresa:
+                      </div>
+                      {candidatosAdmin.map(u => (
+                        <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '6px 0', borderBottom: '1px solid #d1fae5' }}>
+                          <div style={{ fontSize: '12px' }}>
+                            <strong>{u.nombre}</strong> · {u.correo}
+                            {u.estado_acceso !== 'aprobado' && <span style={{ color: '#b45309' }}> ({u.estado_acceso})</span>}
+                          </div>
+                          <button className="eco-btn" onClick={() => promoverCandidato(u)} style={boton(colors.primary, { padding: '6px 12px', fontSize: '12px' })}><Ico n="arrowUp" s={13} /> Hacer admin</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ fontWeight: 700, fontSize: '13px', color: colors.aguaText, marginBottom: '8px' }}>
+                    {candidatosAdmin.length > 0 ? 'O crea una cuenta de administrador nueva:' : 'Crear una cuenta de administrador nueva:'}
+                  </div>
+                  <input type="text" placeholder="Nombre del administrador" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                    value={formCrearAdmin.nombre}
+                    onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, nombre: e.target.value })} />
+                  <input type="email" placeholder="Correo" style={{ ...loginInputStyle, marginBottom: '12px' }}
+                    value={formCrearAdmin.correo}
+                    onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, correo: e.target.value })} />
+                  <input type="password" placeholder="Contraseña (mínimo 6 caracteres)" style={{ ...loginInputStyle, marginBottom: '18px' }}
+                    value={formCrearAdmin.password}
+                    onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, password: e.target.value })} />
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button className="eco-btn" disabled={creandoAdmin} onClick={handleCrearAdmin} style={boton(colors.aguaText, { flex: 1, padding: '14px', fontSize: '14px' })}>
+                      <Ico n="check" s={16} /> {creandoAdmin ? 'Creando...' : 'Crear administrador'}
+                    </button>
+                    <button className="eco-btn" onClick={() => { setMostrarFormCrearAdmin(false); setCandidatosAdmin([]); }} style={boton('#94a3b8', { padding: '14px 18px', fontSize: '14px' })}>Cancelar</button>
+                  </div>
                 </div>
-                <input type="text" placeholder="Nombre del administrador" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                  value={formCrearAdmin.nombre}
-                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, nombre: e.target.value })} />
-                <input type="email" placeholder="Correo" style={{ ...loginInputStyle, marginBottom: '12px' }}
-                  value={formCrearAdmin.correo}
-                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, correo: e.target.value })} />
-                <input type="password" placeholder="Contraseña (mínimo 6 caracteres)" style={{ ...loginInputStyle, marginBottom: '18px' }}
-                  value={formCrearAdmin.password}
-                  onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, password: e.target.value })} />
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button disabled={creandoAdmin} onClick={handleCrearAdmin} style={{ flex: 1, padding: '14px', background: colors.aguaText, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
-                    {creandoAdmin ? 'Creando...' : '✔️ Crear administrador'}
-                  </button>
-                  <button onClick={() => { setMostrarFormCrearAdmin(false); setCandidatosAdmin([]); }} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cancelar</button>
-                </div>
-              </div>
-            ) : (
-              <button onClick={() => setMostrarFormCrearAdmin(true)} style={{ flex: '1 1 300px', padding: '16px', background: '#fff', color: colors.aguaText, border: `3px dashed ${colors.aguaText}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
-                👤 Asignar administrador a una empresa
-              </button>
-            )}
+              ) : (
+                <button className="eco-btn" onClick={() => setMostrarFormCrearAdmin(true)} style={botonFantasma(colors.aguaText, { flex: '1 1 300px' })}>
+                  <Ico n="user" s={18} /> Asignar administrador a una empresa
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1816,32 +2021,37 @@ function App() {
   // ==========================================
   if (isLoggedIn && !hasCompany) {
     return (
-      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px', boxSizing: 'border-box', backgroundColor: '#ecfdf5', background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)' }}>
+      <div className="eco-root" style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px', boxSizing: 'border-box', background: 'linear-gradient(160deg, #e0f2fe 0%, #ecfdf5 60%, #d1fae5 100%)' }}>
+        <style>{GLOBAL_CSS}</style>
         {renderEcoAlerta()}
-        <div style={{ ...cardStyle, width: '100%', maxWidth: '480px', boxSizing: 'border-box', textAlign: 'center', padding: '40px 25px', border: `3px solid ${colors.primary}` }}>
-          <h2 style={{ color: colors.organicosText, fontWeight: 'bold', fontSize: '28px', marginBottom: '15px' }}>Bienvenido al Panel, {userData.nombre}</h2>
-          <div style={{ marginBottom: '25px', fontWeight: 'bold', color: userRol === 'admin' ? '#ef4444' : colors.aguaText, fontSize: '16px', backgroundColor: userRol === 'admin' ? '#fee2e2' : '#e0f2fe', padding: '10px', borderRadius: '10px', display: 'inline-block' }}>
-            Nivel de Acceso Asignado: {userRol.toUpperCase()}
+        <div className="eco-enter" style={{ ...cardStyle, width: '100%', maxWidth: '500px', boxSizing: 'border-box', textAlign: 'center', padding: '40px 28px', borderTop: `5px solid ${colors.primary}` }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
+            <Insignia n="building" color={colors.organicosText} fondo="#dcfce7" size={64} />
           </div>
-          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '30px' }}>Selecciona tu empresa o sucursal correspondiente para comenzar a gestionar los datos de consumo.</p>
+          <h2 style={{ color: colors.ink, fontWeight: 800, fontSize: '26px', marginBottom: '14px' }}>Bienvenido, {userData.nombre}</h2>
+          <div style={{ marginBottom: '22px', fontWeight: 700, color: userRol === 'admin' ? '#b91c1c' : colors.aguaText, fontSize: '13px', backgroundColor: userRol === 'admin' ? '#fee2e2' : '#e0f2fe', padding: '7px 16px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <Ico n="lock" s={14} /> Nivel de acceso: {userRol.toUpperCase()}
+          </div>
+          <p style={{ color: '#4b5563', fontSize: '15px', lineHeight: '1.6', marginBottom: '28px' }}>Selecciona tu empresa o sucursal para comenzar a gestionar los datos de consumo.</p>
 
           {cargandoEmpresas ? (
-            <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando empresas...</p>
+            <p style={{ color: '#6b7280', fontWeight: 600 }}>Cargando empresas...</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
               {empresasDisponibles.length === 0 ? (
-                <p style={{ color: '#6b7280', fontWeight: 'bold', fontSize: '14px' }}>No hay empresas asignadas a tu cuenta todavía.</p>
+                <p style={{ color: '#6b7280', fontWeight: 600, fontSize: '14px' }}>No hay empresas asignadas a tu cuenta todavía.</p>
               ) : (
                 empresasDisponibles.map((empresa) => (
                   <button
+                    className="eco-btn"
                     key={empresa.id}
                     onClick={() => {
                       setCompanyData({ id: empresa.id, nombreComercial: empresa.nombre_comercial, rfc: empresa.rfc, ciudad: empresa.ciudad, camposHabilitados: empresa.campos_habilitados || CAMPOS_DEFECTO });
                       setHasCompany(true);
                     }}
-                    style={{ padding: '18px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '17px', boxShadow: '0 5px 10px rgba(0,0,0,0.1)' }}
+                    style={boton(empresa.empresa_padre_id ? 'linear-gradient(120deg, #0f766e, #0369a1)' : 'linear-gradient(120deg, #16a34a, #0f766e)', { padding: '17px', width: '100%', fontSize: '16px', borderRadius: '16px' })}
                   >
-                    🏢 {empresa.empresa_padre_id ? `Sucursal: ${empresa.nombre_comercial}` : `Ingresar a ${empresa.nombre_comercial}`}
+                    <Ico n="building" s={20} /> {empresa.empresa_padre_id ? `Sucursal: ${empresa.nombre_comercial}` : `Ingresar a ${empresa.nombre_comercial}`}
                   </button>
                 ))
               )}
@@ -1849,38 +2059,38 @@ function App() {
           )}
 
           {mostrarFormNuevaEmpresa ? (
-            <div style={{ marginTop: '10px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-              <label style={{ fontWeight: 'bold', color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Nombre de la sucursal *</label>
+            <div style={{ marginTop: '10px', padding: '20px', borderRadius: '18px', backgroundColor: '#f8fafc', border: `1px solid ${colors.line}`, textAlign: 'left' }}>
+              <label style={{ fontWeight: 700, color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Nombre de la sucursal *</label>
               <input type="text" placeholder="Ej. Sucursal Centro" style={{ ...loginInputStyle, marginBottom: '12px' }}
                 value={nuevaEmpresa.nombreComercial}
                 onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
 
-              <label style={{ fontWeight: 'bold', color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>RFC (opcional)</label>
+              <label style={{ fontWeight: 700, color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>RFC (opcional)</label>
               <input type="text" placeholder="RFC" style={{ ...loginInputStyle, marginBottom: '12px' }}
                 value={nuevaEmpresa.rfc}
                 onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, rfc: e.target.value })} />
 
-              <label style={{ fontWeight: 'bold', color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Ciudad (opcional)</label>
+              <label style={{ fontWeight: 700, color: colors.aguaText, fontSize: '13px', marginBottom: '6px', display: 'block' }}>Ciudad (opcional)</label>
               <input type="text" placeholder="Ciudad" style={{ ...loginInputStyle, marginBottom: '18px' }}
                 value={nuevaEmpresa.ciudad}
                 onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, ciudad: e.target.value })} />
 
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={{ flex: 1, padding: '14px', background: creandoEmpresa ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: creandoEmpresa ? 'not-allowed' : 'pointer', fontWeight: 'bold', fontSize: '14px' }}>
-                  {creandoEmpresa ? 'Creando...' : '✔️ Guardar Sucursal'}
+                <button className="eco-btn" disabled={creandoEmpresa} onClick={handleCrearEmpresa} style={boton(creandoEmpresa ? '#9ca3af' : colors.primary, { flex: 1, padding: '14px', fontSize: '14px', cursor: creandoEmpresa ? 'not-allowed' : 'pointer' })}>
+                  <Ico n="check" s={16} /> {creandoEmpresa ? 'Creando...' : 'Guardar sucursal'}
                 </button>
-                <button onClick={() => setMostrarFormNuevaEmpresa(false)} style={{ padding: '14px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>Cancelar</button>
+                <button className="eco-btn" onClick={() => setMostrarFormNuevaEmpresa(false)} style={boton('#94a3b8', { padding: '14px 18px', fontSize: '14px' })}>Cancelar</button>
               </div>
             </div>
           ) : (
             userRol === 'admin' && (
-              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ padding: '16px', background: '#fff', color: colors.primary, border: `3px dashed ${colors.primary}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold', width: '100%', fontSize: '15px' }}>
-                ➕ Agregar nueva sucursal
+              <button className="eco-btn" onClick={() => setMostrarFormNuevaEmpresa(true)} style={botonFantasma(colors.primary, { width: '100%' })}>
+                <Ico n="plus" s={18} /> Agregar nueva sucursal
               </button>
             )
           )}
 
-          <div style={{ marginTop: '20px' }}>
+          <div style={{ marginTop: '22px' }}>
             <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', textDecoration: 'underline', fontSize: '14px' }}>Cerrar sesión</button>
           </div>
         </div>
@@ -1891,14 +2101,14 @@ function App() {
   // ==========================================
   // VISTA 3: DASHBOARD PRINCIPAL
   // ==========================================
-  const estiloSelectorReporte = { padding: '13px', borderRadius: '10px', border: `3px solid ${colors.primary}`, backgroundColor: '#fff', color: colors.organicosText, fontWeight: 'bold', outline: 'none', fontSize: '14px', cursor: 'pointer' };
+  const estiloSelectorReporte = { padding: '12px 14px', borderRadius: '12px', border: `2px solid ${colors.line}`, backgroundColor: '#fff', color: colors.ink, fontWeight: 600, outline: 'none', fontSize: '14px', cursor: 'pointer' };
 
   const CAMPOS_FORMULARIO = [
-    { key: 'luz', label: '⚡ Luz (kWh)', value: luz.actual, setter: (val) => setLuz({ actual: val }), color: colors.luz, colorText: colors.luzText },
-    { key: 'agua', label: '💧 Agua (m³)', value: agua.actual, setter: (val) => setAgua({ actual: val }), color: colors.agua, colorText: colors.aguaText },
-    { key: 'organicos', label: '♻️ Orgánicos (kg)', value: residuos.organicos, setter: (val) => setResiduos({ ...residuos, organicos: val }), color: colors.organicos, colorText: colors.organicosText },
-    { key: 'inorganicos', label: '🗑️ Inorgánicos (kg)', value: residuos.inorganicos, setter: (val) => setResiduos({ ...residuos, inorganicos: val }), color: colors.inorganicos, colorText: colors.inorganicosText },
-    { key: 'otros', label: '⚠️ Otros (kg)', value: residuos.otros, setter: (val) => setResiduos({ ...residuos, otros: val }), color: colors.otros, colorText: colors.otrosText },
+    { key: 'luz', label: 'Luz (kWh)', icono: 'bolt', value: luz.actual, setter: (val) => setLuz({ actual: val }), color: colors.luz, colorText: colors.luzText },
+    { key: 'agua', label: 'Agua (m³)', icono: 'drop', value: agua.actual, setter: (val) => setAgua({ actual: val }), color: colors.agua, colorText: colors.aguaText },
+    { key: 'organicos', label: 'Orgánicos (kg)', icono: 'leaf', value: residuos.organicos, setter: (val) => setResiduos({ ...residuos, organicos: val }), color: colors.organicos, colorText: colors.organicosText },
+    { key: 'inorganicos', label: 'Inorgánicos (kg)', icono: 'trash', value: residuos.inorganicos, setter: (val) => setResiduos({ ...residuos, inorganicos: val }), color: colors.inorganicos, colorText: colors.inorganicosText },
+    { key: 'otros', label: 'Otros (kg)', icono: 'alert', value: residuos.otros, setter: (val) => setResiduos({ ...residuos, otros: val }), color: colors.otros, colorText: colors.otrosText },
   ].filter(c => camposHabilitados[c.key]);
 
   // Totales del resumen de la empresa y sus sucursales
@@ -1913,57 +2123,68 @@ function App() {
     ? empresasDisponibles
     : [{ id: companyData.id, nombre_comercial: companyData.nombreComercial, empresa_padre_id: null }];
 
+  // Totales del periodo elegido (indicadores del dashboard)
+  const registrosPeriodo = filtrarPorPeriodo(registros, periodo);
+  const totalesPeriodo = sumarRegistros(registrosPeriodo);
+  const hayResiduosHabilitados = camposHabilitados.organicos || camposHabilitados.inorganicos || camposHabilitados.otros;
+  const totalResiduosPeriodo =
+    (camposHabilitados.organicos ? totalesPeriodo.organicos : 0) +
+    (camposHabilitados.inorganicos ? totalesPeriodo.inorganicos : 0) +
+    (camposHabilitados.otros ? totalesPeriodo.otros : 0);
+
   const estiloStatMini = (color) => ({
-    flex: '1 1 140px', backgroundColor: '#fff', borderRadius: '14px', padding: '12px 16px', border: `2px solid ${color}`
+    flex: '1 1 150px', backgroundColor: '#fff', borderRadius: '16px', padding: '12px 16px', border: `1px solid ${colors.line}`, borderLeft: `5px solid ${color}`
   });
+  const etiquetaMini = { fontSize: '12px', fontWeight: 600, color: colors.muted };
+  const numeroMini = (color) => ({ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: '24px', fontWeight: 800, color });
+  const estiloBtnTabla = (fondo) => boton(fondo, { padding: '6px 10px', borderRadius: '9px', fontSize: '11px', boxShadow: 'none', gap: '5px' });
 
   return (
-    <div style={{ width: '100vw', minHeight: '100vh', backgroundColor: '#f3f4f6', display: 'flex', flexDirection: 'column', fontFamily: 'sans-serif', color: '#1f2937', overflowX: 'hidden' }}>
+    <div className="eco-root" style={{ width: '100vw', minHeight: '100vh', background: 'linear-gradient(180deg, #e0f2fe 0%, #f0fdf4 38%, #f8fafc 100%)', display: 'flex', flexDirection: 'column', color: colors.ink, overflowX: 'hidden' }}>
 
-      <style>{`
-        .header-box { display: flex; justify-content: space-between; align-items: center; padding: 15px 50px; background-color: #fff; border-bottom: 5px solid ${colors.primary}; }
-        .data-inputs-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 15px; align-items: flex-end; width: 100%; }
-        @media (max-width: 950px) {
-          .header-box { flex-direction: column; gap: 15px; text-align: center; padding: 15px 20px; }
-          .header-box > div { justify-content: center; text-align: center !important; }
-          .data-inputs-row { grid-template-columns: repeat(3, 1fr); }
-        }
-        @media (max-width: 600px) {
-          .data-inputs-row { grid-template-columns: 1fr; }
-          .main-dashboard { padding: 15px 12px !important; }
-        }
-      `}</style>
+      <style>{GLOBAL_CSS}</style>
 
       {renderEcoAlerta()}
 
-      <header className="header-box" style={{ boxShadow: '0 4px 12px rgba(0,0,0,0.05)', zIndex: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
-          <img src={dashboardHeaderLogoUrl} alt="Logo Horizontal EcoTrack" style={{ height: '75px', objectFit: 'contain' }} />
-          <h1 style={{ color: colors.organicosText, margin: 0, fontWeight: 'bold', fontSize: '28px' }}>Plataforma EcoTrack</h1>
+      <header className="eco-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <img src={dashboardHeaderLogoUrl} alt="Logo Horizontal EcoTrack" style={{ height: '64px', objectFit: 'contain' }} />
+          <h1 style={{ color: colors.organicosText, margin: 0, fontWeight: 800, fontSize: '25px' }}>Plataforma EcoTrack</h1>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '25px', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <div>
-            <div style={{ fontWeight: 'bold', color: '#111827', fontSize: '16px' }}>{userData.nombre}</div>
-            <div style={{ fontSize: '13px', color: colors.primary, fontWeight: 'bold' }}>📍 {companyData.nombreComercial} (Panel de Control)</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', justifyContent: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'left' }}>
+            <span style={{ width: 42, height: 42, borderRadius: '50%', background: 'linear-gradient(135deg, #22c55e, #0f766e)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '16px', flexShrink: 0 }}>
+              {(userData.nombre || 'U').trim().charAt(0).toUpperCase()}
+            </span>
+            <div>
+              <div style={{ fontWeight: 700, color: colors.ink, fontSize: '15px' }}>{userData.nombre}</div>
+              <div style={{ fontSize: '13px', color: colors.primary, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}><Ico n="pin" s={13} /> {companyData.nombreComercial}</div>
+            </div>
           </div>
           {userRol === 'superadmin' && (
-            <button onClick={() => { setHasCompany(false); reiniciarPanelesGestion(); }} style={{ background: '#334155', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px' }}>⬅ Panel Global</button>
+            <button className="eco-btn" onClick={() => { setHasCompany(false); reiniciarPanelesGestion(); }} style={boton('#334155', { padding: '11px 18px' })}><Ico n="back" s={16} /> Panel global</button>
           )}
           {userRol === 'admin' && (
-            <button onClick={handleCambiarEmpresa} style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '12px 20px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(3, 105, 161, 0.3)' }}>🔄 Cambiar Sucursal</button>
+            <button className="eco-btn" onClick={handleCambiarEmpresa} style={boton(colors.aguaText, { padding: '11px 18px' })}><Ico n="refresh" s={16} /> Cambiar sucursal</button>
           )}
-          <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 3px 5px rgba(239, 68, 68, 0.3)' }}>Cerrar Sesión</button>
+          <button className="eco-btn" onClick={handleLogout} style={boton('#ef4444', { padding: '11px 18px' })}><Ico n="logout" s={16} /> Cerrar sesión</button>
         </div>
       </header>
 
-      <main className="main-dashboard" style={{ padding: '20px 40px', flex: 1, boxSizing: 'border-box' }}>
+      <main className="main-dashboard" style={{ padding: '26px 40px 36px', flex: 1, boxSizing: 'border-box', width: '100%', maxWidth: '1560px', margin: '0 auto' }}>
 
-        <div className="header-box" style={{ ...cardStyle, marginBottom: '35px', borderBottom: 'none', borderLeft: `8px solid ${colors.primary}` }}>
-          <div>
-            <h2 style={{ color: colors.organicosText, marginTop: 0, fontWeight: 'bold', fontSize: '26px' }}>📊 Dashboard de Gestión Ambiental</h2>
-            <p style={{ color: '#4b5563', margin: 0, fontSize: '16px', lineHeight: '1.5' }}>Supervisa y administra el impacto ecológico con estadísticas en tiempo real.</p>
+        {/* HERO: título + selector de periodo + descargas */}
+        <section className="eco-hero eco-enter" style={{ background: 'linear-gradient(120deg, #15803d 0%, #0f766e 55%, #0369a1 100%)', borderRadius: '30px', padding: '30px 32px', color: '#fff', position: 'relative', overflow: 'hidden', boxShadow: '0 26px 50px -18px rgba(15,118,110,0.6)', marginBottom: '26px' }}>
+          <div style={{ position: 'absolute', right: '-60px', top: '-80px', width: '260px', height: '260px', borderRadius: '50%', background: 'rgba(255,255,255,0.08)' }} />
+          <div style={{ position: 'absolute', left: '34%', bottom: '-110px', width: '220px', height: '220px', borderRadius: '50%', background: 'rgba(255,255,255,0.06)' }} />
+          <div style={{ position: 'relative', flex: '1 1 320px', minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontWeight: 800, fontSize: '30px', lineHeight: 1.15 }}>Gestión ambiental en tiempo real</h2>
+            <p style={{ margin: '10px 0 14px 0', fontSize: '15px', lineHeight: 1.55, opacity: 0.93, maxWidth: '460px' }}>Supervisa el consumo de luz y agua y el manejo de residuos de {companyData.nombreComercial}, y descarga tus reportes cuando los necesites.</p>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.3)', padding: '7px 14px', borderRadius: '999px', fontSize: '13px', fontWeight: 600 }}>
+              <span className="eco-live" /> Datos en vivo · {periodo.etiqueta}
+            </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '10px' }}>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.96)', padding: '14px', borderRadius: '22px', boxShadow: '0 16px 34px -14px rgba(0,0,0,0.35)', flex: '0 1 auto' }}>
             <select
               value={tipoReporte}
               onChange={(e) => setTipoReporte(e.target.value)}
@@ -1993,92 +2214,103 @@ function App() {
             {tipoReporte === 'rango' && (
               <>
                 <input type="date" value={rangoDesde} max={fechaTexto()} onChange={(e) => setRangoDesde(e.target.value)} style={estiloSelectorReporte} />
-                <span style={{ fontWeight: 'bold', color: '#6b7280' }}>a</span>
+                <span style={{ fontWeight: 700, color: '#6b7280' }}>a</span>
                 <input type="date" value={rangoHasta} max={fechaTexto()} onChange={(e) => setRangoHasta(e.target.value)} style={estiloSelectorReporte} />
               </>
             )}
-            <button onClick={generarReportePDF} style={{ padding: '14px 24px', background: '#0f766e', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.15)', fontSize: '14px' }}>
-              🖨️ Descargar Reporte PDF
+            <button className="eco-btn" onClick={generarReportePDF} style={boton('#0f766e', { padding: '12px 18px', fontSize: '14px' })}>
+              <Ico n="file" s={16} /> PDF
             </button>
-            <button onClick={generarReporteCSV} style={{ padding: '14px 24px', background: '#0369a1', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.15)', fontSize: '14px' }}>
-              📄 Descargar CSV
+            <button className="eco-btn" onClick={generarReporteCSV} style={boton('#0369a1', { padding: '12px 18px', fontSize: '14px' })}>
+              <Ico n="download" s={16} /> CSV
             </button>
-            <button onClick={generarReporteExcel} style={{ padding: '14px 24px', background: '#15803d', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.15)', fontSize: '14px' }}>
-              📊 Descargar Excel
+            <button className="eco-btn" onClick={generarReporteExcel} style={boton('#15803d', { padding: '12px 18px', fontSize: '14px' })}>
+              <Ico n="sheet" s={16} /> Excel
             </button>
           </div>
+        </section>
+
+        {/* INDICADORES DEL PERIODO */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginBottom: '28px' }}>
+          {camposHabilitados.luz && <TarjetaKpi icono="bolt" titulo="Electricidad del periodo" valor={fmt(totalesPeriodo.luz, 1)} unidad="kWh" color={colors.luzText} fondo="#fef3c7" />}
+          {camposHabilitados.agua && <TarjetaKpi icono="drop" titulo="Agua del periodo" valor={fmt(totalesPeriodo.agua, 2)} unidad="m³" color={colors.aguaText} fondo="#e0f2fe" />}
+          {hayResiduosHabilitados && <TarjetaKpi icono="leaf" titulo="Residuos del periodo" valor={fmt(totalResiduosPeriodo, 1)} unidad="kg" color={colors.organicosText} fondo="#dcfce7" />}
+          <TarjetaKpi icono="layers" titulo="Registros en el periodo" valor={registrosPeriodo.length} unidad="" color="#475569" fondo="#f1f5f9" />
         </div>
 
         {esAdministrador && (
           <>
             {/* RESUMEN DE LA EMPRESA Y SUS SUCURSALES */}
-            <div style={{ ...cardStyle, backgroundColor: '#fff', border: `2px solid ${colors.primary}`, marginBottom: '30px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
-                <h3 style={{ margin: 0, color: colors.organicosText, fontWeight: 'bold', fontSize: '18px' }}>🏢 Control de la empresa y sus sucursales</h3>
-                <button onClick={cargarResumen} style={{ background: '#fff', color: colors.primary, border: `2px solid ${colors.primary}`, padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>🔄 Actualizar</button>
+            <div className="eco-enter" style={{ ...panelStyle(colors.primary), marginBottom: '28px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+                {tituloPanel('building', 'Control de la empresa y sus sucursales', colors.organicosText, '#dcfce7')}
+                <button className="eco-btn" onClick={cargarResumen} style={boton('#fff', { color: colors.primary, border: `2px solid ${colors.primary}`, boxShadow: 'none', padding: '7px 13px' })}><Ico n="refresh" s={14} /> Actualizar</button>
               </div>
 
               {empresasResumenSinAdmin.length > 0 && esSuperAdmin && (
-                <div style={{ marginBottom: '14px', padding: '12px 14px', borderRadius: '12px', backgroundColor: '#fffbeb', border: '2px solid #f59e0b', fontSize: '13px', color: '#92400e', lineHeight: '1.5' }}>
-                  ⚠️ <strong>{empresasResumenSinAdmin.map(e => e.nombre_comercial).join(', ')}</strong> {empresasResumenSinAdmin.length === 1 ? 'no tiene' : 'no tienen'} administrador.
-                  Abajo, en "Usuarios de esta empresa", usa <strong>Hacer admin</strong> con alguien ya registrado, o crea una cuenta de administrador nueva desde el Panel Global.
+                <div style={{ marginBottom: '16px', padding: '14px 16px', borderRadius: '14px', backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderLeft: '5px solid #f59e0b', fontSize: '13px', color: '#92400e', lineHeight: '1.5', display: 'flex', gap: '10px' }}>
+                  <Ico n="alert" s={18} style={{ marginTop: '2px' }} />
+                  <div>
+                    <strong>{empresasResumenSinAdmin.map(e => e.nombre_comercial).join(', ')}</strong> {empresasResumenSinAdmin.length === 1 ? 'no tiene' : 'no tienen'} administrador.
+                    Abajo, en "Usuarios de esta empresa", usa <strong>Hacer admin</strong> con alguien ya registrado, o crea una cuenta de administrador nueva desde el Panel Global.
+                  </div>
                 </div>
               )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
                 <div style={estiloStatMini(colors.aguaText)}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#6b7280' }}>USUARIOS APROBADOS</div>
-                  <div style={{ fontSize: '24px', fontWeight: 'bold', color: colors.aguaText }}>{totalesResumen.usuarios}</div>
+                  <div style={etiquetaMini}>Usuarios aprobados</div>
+                  <div style={numeroMini(colors.aguaText)}>{totalesResumen.usuarios}</div>
                 </div>
                 <div style={estiloStatMini('#f59e0b')}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#6b7280' }}>SOLICITUDES PENDIENTES</div>
-                  <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#b45309' }}>{totalesResumen.pendientes}</div>
+                  <div style={etiquetaMini}>Solicitudes pendientes</div>
+                  <div style={numeroMini('#b45309')}>{totalesResumen.pendientes}</div>
                 </div>
-                <div style={estiloStatMini('#6b7280')}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#6b7280' }}>ADMINISTRADORES</div>
-                  <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#374151' }}>{totalesResumen.admins}</div>
+                <div style={estiloStatMini('#64748b')}>
+                  <div style={etiquetaMini}>Administradores</div>
+                  <div style={numeroMini('#334155')}>{totalesResumen.admins}</div>
                 </div>
                 <div style={estiloStatMini(colors.organicos)}>
-                  <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#6b7280' }}>SUCURSALES / REGISTROS</div>
-                  <div style={{ fontSize: '24px', fontWeight: 'bold', color: colors.organicosText }}>
+                  <div style={etiquetaMini}>Sucursales / registros</div>
+                  <div style={numeroMini(colors.organicosText)}>
                     {Math.max(0, resumenEmpresa.length - 1)} / {totalesResumen.registros}
                   </div>
                 </div>
               </div>
 
               {cargandoResumen && resumenEmpresa.length === 0 ? (
-                <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando resumen...</p>
+                <p style={{ color: '#6b7280', fontWeight: 600 }}>Cargando resumen...</p>
               ) : (
                 <div style={{ width: '100%', overflowX: 'auto' }}>
                   <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '13px' }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', borderBottom: '2px solid #d1d5db' }}>
-                        <th style={{ padding: '8px', textAlign: 'left' }}>Empresa / Sucursal</th>
-                        <th style={{ padding: '8px', textAlign: 'left' }}>Administrador(es)</th>
-                        <th style={{ padding: '8px' }}>Usuarios</th>
-                        <th style={{ padding: '8px' }}>Pendientes</th>
-                        <th style={{ padding: '8px' }}>Registros</th>
-                        <th style={{ padding: '8px' }}>Último registro</th>
+                      <tr style={theadEstilo}>
+                        <th style={{ ...thEstilo, textAlign: 'left' }}>Empresa / Sucursal</th>
+                        <th style={{ ...thEstilo, textAlign: 'left' }}>Administrador(es)</th>
+                        <th style={thEstilo}>Usuarios</th>
+                        <th style={thEstilo}>Pendientes</th>
+                        <th style={thEstilo}>Registros</th>
+                        <th style={thEstilo}>Último registro</th>
                       </tr>
                     </thead>
                     <tbody>
                       {resumenEmpresa.length === 0 ? (
-                        <tr><td colSpan={6} style={{ padding: '12px', color: '#6b7280' }}>Sin datos todavía.</td></tr>
+                        <tr><td colSpan={6} style={{ padding: '14px', color: '#6b7280' }}>Sin datos todavía.</td></tr>
                       ) : resumenEmpresa.map(e => {
                         const admins = Array.isArray(e.admins) ? e.admins : [];
                         return (
-                          <tr key={e.id} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: Number(e.id) === Number(companyData.id) ? '#f0fdf4' : 'transparent' }}>
-                            <td style={{ padding: '8px', textAlign: 'left', fontWeight: 'bold' }}>
+                          <tr className="eco-row" key={e.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: Number(e.id) === Number(companyData.id) ? '#f0fdf4' : 'transparent' }}>
+                            <td style={{ padding: '10px', textAlign: 'left', fontWeight: 700 }}>
                               {e.empresa_padre_id ? `↳ ${e.nombre_comercial}` : e.nombre_comercial}
-                              {Number(e.id) === Number(companyData.id) && <span style={{ color: colors.primary, fontWeight: 'normal' }}> (estás aquí)</span>}
+                              {Number(e.id) === Number(companyData.id) && <span style={{ color: colors.primary, fontWeight: 500 }}> (estás aquí)</span>}
                             </td>
-                            <td style={{ padding: '8px', textAlign: 'left' }}>
-                              {admins.length > 0 ? admins.map(a => a.nombre).join(', ') : (empresaSinAdmin(e) ? <span style={{ color: '#b45309', fontWeight: 'bold' }}>⚠️ Sin administrador</span> : <span style={{ color: '#6b7280' }}>La administra la matriz</span>)}
+                            <td style={{ padding: '10px', textAlign: 'left' }}>
+                              {admins.length > 0 ? admins.map(a => a.nombre).join(', ') : (empresaSinAdmin(e) ? <span style={{ color: '#b45309', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px' }}><Ico n="alert" s={13} /> Sin administrador</span> : <span style={{ color: '#6b7280' }}>La administra la matriz</span>)}
                             </td>
-                            <td style={{ padding: '8px', fontWeight: 'bold', color: colors.aguaText }}>{e.total_usuarios}</td>
-                            <td style={{ padding: '8px', fontWeight: 'bold', color: Number(e.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{e.total_pendientes}</td>
-                            <td style={{ padding: '8px', fontWeight: 'bold', color: colors.organicosText }}>{e.total_registros}</td>
-                            <td style={{ padding: '8px', color: '#4b5563' }}>{e.ultimo_registro ? formatearFecha(e.ultimo_registro) : '—'}</td>
+                            <td style={{ padding: '10px', fontWeight: 700, color: colors.aguaText }}>{e.total_usuarios}</td>
+                            <td style={{ padding: '10px', fontWeight: 700, color: Number(e.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{e.total_pendientes}</td>
+                            <td style={{ padding: '10px', fontWeight: 700, color: colors.organicosText }}>{e.total_registros}</td>
+                            <td style={{ padding: '10px', color: '#4b5563' }}>{e.ultimo_registro ? formatearFecha(e.ultimo_registro) : '—'}</td>
                           </tr>
                         );
                       })}
@@ -2088,28 +2320,29 @@ function App() {
               )}
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px', marginBottom: '35px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', marginBottom: '30px', alignItems: 'flex-start' }}>
               {/* USUARIOS DE LA EMPRESA */}
-              <div style={{ ...cardStyle, flex: '2 1 520px', backgroundColor: '#fff', border: `2px solid ${colors.aguaText}` }}>
+              <div className="eco-enter" style={{ ...panelStyle(colors.agua), flex: '2 1 520px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <h3 style={{ margin: 0, color: colors.aguaText, fontWeight: 'bold', fontSize: '18px' }}>👥 Usuarios de esta empresa</h3>
+                  {tituloPanel('users', 'Usuarios de esta empresa', colors.aguaText, '#e0f2fe')}
                   <button
+                    className="eco-btn"
                     onClick={() => {
                       const nuevoEstado = !mostrarUsuarios;
                       setMostrarUsuarios(nuevoEstado);
                       if (nuevoEstado) cargarUsuariosEmpresa();
                     }}
-                    style={{ background: colors.aguaText, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                    style={boton(colors.aguaText, { padding: '8px 14px' })}
                   >
-                    {mostrarUsuarios ? 'Ocultar' : 'Ver'}
+                    <Ico n={mostrarUsuarios ? 'x' : 'eye'} s={15} /> {mostrarUsuarios ? 'Ocultar' : 'Ver'}
                   </button>
                 </div>
 
                 {mostrarUsuarios && (
-                  <div style={{ marginTop: '16px', width: '100%' }}>
+                  <div style={{ marginTop: '18px', width: '100%' }}>
                     {mostrarFormUsuario ? (
-                      <div style={{ marginBottom: '16px', padding: '16px', borderRadius: '14px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-                        <h4 style={{ marginTop: 0, color: colors.aguaText, fontSize: '15px' }}>➕ Agregar una cuenta (queda aprobada de inmediato)</h4>
+                      <div style={{ marginBottom: '16px', padding: '18px', borderRadius: '16px', backgroundColor: '#f8fafc', border: `1px solid ${colors.line}`, textAlign: 'left' }}>
+                        <h4 style={{ marginTop: 0, color: colors.aguaText, fontSize: '15px', fontWeight: 800 }}>Agregar una cuenta (queda aprobada de inmediato)</h4>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', marginBottom: '12px' }}>
                           <input type="text" placeholder="Nombre completo" style={loginInputStyle}
                             value={formNuevoUsuario.nombre}
@@ -2137,78 +2370,77 @@ function App() {
                           )}
                         </div>
                         <div style={{ display: 'flex', gap: '10px' }}>
-                          <button disabled={creandoUsuario} onClick={crearUsuarioDirecto} style={{ padding: '12px 20px', background: creandoUsuario ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
-                            {creandoUsuario ? 'Creando...' : '✔️ Crear cuenta'}
+                          <button className="eco-btn" disabled={creandoUsuario} onClick={crearUsuarioDirecto} style={boton(creandoUsuario ? '#9ca3af' : colors.primary, { padding: '12px 20px' })}>
+                            <Ico n="check" s={15} /> {creandoUsuario ? 'Creando...' : 'Crear cuenta'}
                           </button>
-                          <button onClick={() => setMostrarFormUsuario(false)} style={{ padding: '12px 18px', background: '#9ca3af', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>Cancelar</button>
+                          <button className="eco-btn" onClick={() => setMostrarFormUsuario(false)} style={boton('#94a3b8', { padding: '12px 18px' })}>Cancelar</button>
                         </div>
                       </div>
                     ) : (
-                      <button onClick={() => setMostrarFormUsuario(true)} style={{ marginBottom: '16px', padding: '10px 16px', background: '#fff', color: colors.primary, border: `2px dashed ${colors.primary}`, borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
-                        ➕ Agregar usuario
+                      <button className="eco-btn" onClick={() => setMostrarFormUsuario(true)} style={botonFantasma(colors.primary, { marginBottom: '16px', padding: '10px 16px', fontSize: '13px', borderRadius: '12px' })}>
+                        <Ico n="plus" s={16} /> Agregar usuario
                       </button>
                     )}
 
                     {cargandoUsuarios ? (
-                      <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando...</p>
+                      <p style={{ color: '#6b7280', fontWeight: 600 }}>Cargando...</p>
                     ) : (
                       <div style={{ width: '100%', overflowX: 'auto' }}>
-                        <p style={{ fontWeight: 'bold', color: '#111827', marginBottom: '10px', fontSize: '13px' }}>
+                        <p style={{ fontWeight: 600, color: '#334155', marginBottom: '10px', fontSize: '13px' }}>
                           Total: {usuariosEmpresa.length} cuenta(s) aprobada(s) ({usuariosEmpresa.filter(u => u.rol === 'admin').length} administrador(es)).
                         </p>
                         <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '13px' }}>
                           <thead>
-                            <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', borderBottom: '2px solid #d1d5db' }}>
-                              <th style={{ padding: '8px', textAlign: 'left' }}>Nombre</th>
-                              <th style={{ padding: '8px', textAlign: 'left' }}>Correo</th>
-                              <th style={{ padding: '8px' }}>Rol</th>
-                              <th style={{ padding: '8px' }}>Sucursal</th>
-                              <th style={{ padding: '8px' }}>Registrado</th>
-                              <th style={{ padding: '8px' }}>Acciones</th>
+                            <tr style={theadEstilo}>
+                              <th style={{ ...thEstilo, textAlign: 'left' }}>Nombre</th>
+                              <th style={{ ...thEstilo, textAlign: 'left' }}>Correo</th>
+                              <th style={thEstilo}>Rol</th>
+                              <th style={thEstilo}>Sucursal</th>
+                              <th style={thEstilo}>Registrado</th>
+                              <th style={thEstilo}>Acciones</th>
                             </tr>
                           </thead>
                           <tbody>
                             {usuariosEmpresa.length === 0 ? (
-                              <tr><td colSpan={6} style={{ padding: '12px', color: '#6b7280' }}>Aún no hay cuentas aprobadas en esta empresa.</td></tr>
+                              <tr><td colSpan={6} style={{ padding: '14px', color: '#6b7280' }}>Aún no hay cuentas aprobadas en esta empresa.</td></tr>
                             ) : usuariosEmpresa.map(u => {
                               const esYo = Number(u.id) === Number(userData.id);
                               const esAdminFila = u.rol === 'admin';
                               const puedeActuar = !esYo && (esSuperAdmin || !esAdminFila);
-                              const estiloBtn = (fondo) => ({ background: fondo, color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '11px' });
                               return (
-                                <tr key={u.id} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: esAdminFila ? '#fefce8' : 'transparent' }}>
-                                  <td style={{ padding: '8px', textAlign: 'left', fontWeight: 'bold' }}>{u.nombre}{esYo && <span style={{ color: colors.primary, fontWeight: 'normal' }}> (tú)</span>}</td>
-                                  <td style={{ padding: '8px', textAlign: 'left' }}>{u.correo}</td>
-                                  <td style={{ padding: '8px' }}>
-                                    <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 'bold', backgroundColor: esAdminFila ? '#fde68a' : '#e0f2fe', color: esAdminFila ? '#92400e' : colors.aguaText }}>
-                                      {esAdminFila ? 'ADMIN' : 'USUARIO'}
+                                <tr className="eco-row" key={u.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: esAdminFila ? '#fefce8' : 'transparent' }}>
+                                  <td style={{ padding: '10px', textAlign: 'left', fontWeight: 700 }}>{u.nombre}{esYo && <span style={{ color: colors.primary, fontWeight: 500 }}> (tú)</span>}</td>
+                                  <td style={{ padding: '10px', textAlign: 'left' }}>{u.correo}</td>
+                                  <td style={{ padding: '10px' }}>
+                                    <span style={{ padding: '4px 11px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, backgroundColor: esAdminFila ? '#fde68a' : '#e0f2fe', color: esAdminFila ? '#92400e' : colors.aguaText }}>
+                                      {esAdminFila ? 'Admin' : 'Usuario'}
                                     </span>
                                   </td>
-                                  <td style={{ padding: '8px' }}>
+                                  <td style={{ padding: '10px' }}>
                                     {puedeActuar && opcionesSucursal.length > 1 ? (
-                                      <select value={u.empresa_id} onChange={(e) => moverUsuario(u, e.target.value)} style={{ padding: '6px', borderRadius: '8px', border: '2px solid #bae6fd', fontSize: '12px', fontWeight: 'bold', color: colors.aguaText, cursor: 'pointer' }}>
+                                      <select value={u.empresa_id} onChange={(e) => moverUsuario(u, e.target.value)} style={{ padding: '6px', borderRadius: '9px', border: '2px solid #bae6fd', fontSize: '12px', fontWeight: 600, color: colors.aguaText, cursor: 'pointer' }}>
                                         {opcionesSucursal.map(emp => (
                                           <option key={emp.id} value={emp.id}>{emp.empresa_padre_id ? `↳ ${emp.nombre_comercial}` : emp.nombre_comercial}</option>
                                         ))}
                                       </select>
                                     ) : (u.nombre_comercial || '—')}
                                   </td>
-                                  <td style={{ padding: '8px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
-                                  <td style={{ padding: '8px' }}>
+                                  <td style={{ padding: '10px' }}>{u.fecha_creacion ? formatearFecha(u.fecha_creacion) : '—'}</td>
+                                  <td style={{ padding: '10px' }}>
                                     {!puedeActuar ? (
                                       <span style={{ color: '#9ca3af', fontSize: '12px' }}>{esYo ? '—' : 'Solo el super admin'}</span>
                                     ) : (
                                       <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
                                         {esAdminFila ? (
-                                          <button onClick={() => { if (window.confirm(`¿Quitar el rol de administrador a ${u.nombre}?`)) cambiarRolUsuario(u.id, 'user'); }} style={estiloBtn('#b45309')}>⬇️ Quitar admin</button>
+                                          <button className="eco-btn" onClick={() => { if (window.confirm(`¿Quitar el rol de administrador a ${u.nombre}?`)) cambiarRolUsuario(u.id, 'user'); }} style={estiloBtnTabla('#b45309')}><Ico n="arrowDown" s={12} /> Quitar admin</button>
                                         ) : (
-                                          <button onClick={() => cambiarRolUsuario(u.id, 'admin')} style={estiloBtn(colors.aguaText)}>⬆️ Hacer admin</button>
+                                          <button className="eco-btn" onClick={() => cambiarRolUsuario(u.id, 'admin')} style={estiloBtnTabla(colors.aguaText)}><Ico n="arrowUp" s={12} /> Hacer admin</button>
                                         )}
-                                        <button onClick={() => restablecerPassword(u)} style={estiloBtn('#6366f1')}>🔑 Contraseña</button>
+                                        <button className="eco-btn" onClick={() => restablecerPassword(u)} style={estiloBtnTabla('#6366f1')}><Ico n="key" s={12} /> Contraseña</button>
                                         {!esAdminFila && (
-                                          <button onClick={() => { if (window.confirm(`¿Quitar el acceso a ${u.nombre}? Podrá ver que fue rechazado al iniciar sesión.`)) resolverSolicitud(u.id, 'rechazado'); }} style={estiloBtn('#f97316')}>🚫 Quitar acceso</button>
+                                          <button className="eco-btn" onClick={() => { if (window.confirm(`¿Quitar el acceso a ${u.nombre}? Podrá ver que fue rechazado al iniciar sesión.`)) resolverSolicitud(u.id, 'rechazado'); }} style={estiloBtnTabla('#f97316')}><Ico n="ban" s={12} /> Quitar acceso</button>
                                         )}
-                                        <button onClick={() => eliminarUsuario(u)} style={estiloBtn('#ef4444')}>🗑️ Eliminar</button>
+                                        <button className="eco-btn" onClick={() => eliminarUsuario(u)} style={estiloBtnTabla('#ef4444')}><Ico n="trash" s={12} /> Eliminar</button>
                                       </div>
                                     )}
                                   </td>
@@ -2224,39 +2456,38 @@ function App() {
               </div>
 
               {/* SOLICITUDES PENDIENTES */}
-              <div style={{ ...cardStyle, flex: '1 1 320px', backgroundColor: '#fff', border: `2px solid #f59e0b` }}>
+              <div className="eco-enter" style={{ ...panelStyle('#f59e0b'), flex: '1 1 320px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <h3 style={{ margin: 0, color: '#b45309', fontWeight: 'bold', fontSize: '18px' }}>
-                    📥 Solicitudes pendientes{totalesResumen.pendientes > 0 ? ` (${totalesResumen.pendientes})` : ''}
-                  </h3>
+                  {tituloPanel('inbox', `Solicitudes pendientes${totalesResumen.pendientes > 0 ? ` (${totalesResumen.pendientes})` : ''}`, '#b45309', '#fef3c7')}
                   <button
+                    className="eco-btn"
                     onClick={() => {
                       const nuevoEstado = !mostrarPendientes;
                       setMostrarPendientes(nuevoEstado);
                       if (nuevoEstado) cargarPendientes();
                     }}
-                    style={{ background: '#f59e0b', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                    style={boton('#f59e0b', { padding: '8px 14px' })}
                   >
-                    {mostrarPendientes ? 'Ocultar' : 'Ver'}
+                    <Ico n={mostrarPendientes ? 'x' : 'eye'} s={15} /> {mostrarPendientes ? 'Ocultar' : 'Ver'}
                   </button>
                 </div>
 
                 {mostrarPendientes && (
                   <div style={{ marginTop: '16px' }}>
                     {cargandoPendientes ? (
-                      <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando...</p>
+                      <p style={{ color: '#6b7280', fontWeight: 600 }}>Cargando...</p>
                     ) : usuariosPendientes.length === 0 ? (
                       <p style={{ color: '#6b7280', fontSize: '13px' }}>No hay solicitudes pendientes.</p>
                     ) : (
                       usuariosPendientes.map(u => (
-                        <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '10px 0', borderBottom: '1px solid #e5e7eb' }}>
+                        <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
                           <div>
-                            <div style={{ fontWeight: 'bold', fontSize: '13px' }}>{u.nombre}</div>
+                            <div style={{ fontWeight: 700, fontSize: '13px' }}>{u.nombre}</div>
                             <div style={{ fontSize: '12px', color: '#6b7280' }}>{u.correo} — {u.nombre_comercial}</div>
                           </div>
                           <div style={{ display: 'flex', gap: '8px' }}>
-                            <button onClick={() => resolverSolicitud(u.id, 'aprobado')} style={{ background: colors.primary, color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✔️ Aprobar</button>
-                            <button onClick={() => resolverSolicitud(u.id, 'rechazado')} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✖ Rechazar</button>
+                            <button className="eco-btn" onClick={() => resolverSolicitud(u.id, 'aprobado')} style={boton(colors.primary, { padding: '7px 12px', fontSize: '12px' })}><Ico n="check" s={14} /> Aprobar</button>
+                            <button className="eco-btn" onClick={() => resolverSolicitud(u.id, 'rechazado')} style={boton('#ef4444', { padding: '7px 12px', fontSize: '12px' })}><Ico n="x" s={14} /> Rechazar</button>
                           </div>
                         </div>
                       ))
@@ -2266,42 +2497,43 @@ function App() {
               </div>
 
               {/* CONFIGURACIÓN */}
-              <div style={{ ...cardStyle, flex: '1 1 320px', backgroundColor: '#fff', border: `2px solid #6b7280` }}>
+              <div className="eco-enter" style={{ ...panelStyle('#64748b'), flex: '1 1 320px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <h3 style={{ margin: 0, color: '#374151', fontWeight: 'bold', fontSize: '18px' }}>⚙️ Configuración de la empresa</h3>
-                  <button onClick={abrirConfigEmpresa} style={{ background: '#374151', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>
-                    {mostrarConfigEmpresa ? 'Ocultar' : 'Editar'}
+                  {tituloPanel('sliders', 'Configuración de la empresa', '#334155', '#f1f5f9')}
+                  <button className="eco-btn" onClick={abrirConfigEmpresa} style={boton('#334155', { padding: '8px 14px' })}>
+                    <Ico n={mostrarConfigEmpresa ? 'x' : 'pencil'} s={15} /> {mostrarConfigEmpresa ? 'Ocultar' : 'Editar'}
                   </button>
                 </div>
 
                 {mostrarConfigEmpresa && (
                   <div style={{ marginTop: '16px', textAlign: 'left' }}>
-                    <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>Nombre comercial</label>
+                    <label style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280' }}>Nombre comercial</label>
                     <input type="text" style={{ ...loginInputStyle, marginBottom: '10px', marginTop: '4px' }}
                       value={datosEdicionEmpresa.nombreComercial}
                       onChange={(e) => setDatosEdicionEmpresa({ ...datosEdicionEmpresa, nombreComercial: e.target.value })} />
-                    <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>Ciudad</label>
+                    <label style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280' }}>Ciudad</label>
                     <input type="text" style={{ ...loginInputStyle, marginBottom: '14px', marginTop: '4px' }}
                       value={datosEdicionEmpresa.ciudad}
                       onChange={(e) => setDatosEdicionEmpresa({ ...datosEdicionEmpresa, ciudad: e.target.value })} />
 
-                    <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280', display: 'block', marginBottom: '6px' }}>¿Qué tipos de consumo captura esta empresa?</label>
+                    <label style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280', display: 'block', marginBottom: '8px' }}>¿Qué tipos de consumo captura esta empresa?</label>
                     {[
-                      { key: 'luz', label: '⚡ Luz' },
-                      { key: 'agua', label: '💧 Agua' },
-                      { key: 'organicos', label: '♻️ Residuos orgánicos' },
-                      { key: 'inorganicos', label: '🗑️ Residuos inorgánicos' },
-                      { key: 'otros', label: '⚠️ Otros residuos' },
+                      { key: 'luz', label: 'Luz', icono: 'bolt', color: colors.luzText },
+                      { key: 'agua', label: 'Agua', icono: 'drop', color: colors.aguaText },
+                      { key: 'organicos', label: 'Residuos orgánicos', icono: 'leaf', color: colors.organicosText },
+                      { key: 'inorganicos', label: 'Residuos inorgánicos', icono: 'trash', color: colors.inorganicosText },
+                      { key: 'otros', label: 'Otros residuos', icono: 'alert', color: colors.otrosText },
                     ].map(c => (
-                      <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', marginBottom: '6px', cursor: 'pointer' }}>
+                      <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '13px', fontWeight: 500, marginBottom: '8px', cursor: 'pointer' }}>
                         <input type="checkbox" checked={!!camposEdicion[c.key]}
                           onChange={(e) => setCamposEdicion({ ...camposEdicion, [c.key]: e.target.checked })} />
+                        <span style={{ color: c.color, display: 'inline-flex' }}><Ico n={c.icono} s={15} /></span>
                         {c.label}
                       </label>
                     ))}
 
-                    <button disabled={guardandoConfig} onClick={guardarConfigEmpresa} style={{ marginTop: '12px', width: '100%', padding: '12px', background: guardandoConfig ? '#9ca3af' : colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>
-                      {guardandoConfig ? 'Guardando...' : '✔️ Guardar cambios'}
+                    <button className="eco-btn" disabled={guardandoConfig} onClick={guardarConfigEmpresa} style={boton(guardandoConfig ? '#9ca3af' : colors.primary, { marginTop: '12px', width: '100%', padding: '13px', fontSize: '14px' })}>
+                      <Ico n="check" s={16} /> {guardandoConfig ? 'Guardando...' : 'Guardar cambios'}
                     </button>
                   </div>
                 )}
@@ -2312,24 +2544,24 @@ function App() {
 
         {/* CAPTURA: solo administradores. El usuario normal solo visualiza. */}
         {esAdministrador ? (
-          <div style={{ ...cardStyle, marginBottom: '35px', backgroundColor: '#fff', border: '1px solid #e5e7eb' }}>
-            <h3 style={{ marginTop: 0, color: '#111827', fontWeight: 'bold', fontSize: '20px', marginBottom: '20px' }}>⚡ Captura de Nuevos Consumos</h3>
+          <div className="eco-enter" style={{ ...panelStyle(colors.primary), marginBottom: '30px' }}>
+            <div style={{ marginBottom: '20px' }}>{tituloPanel('bolt', 'Captura de nuevos consumos', colors.organicosText, '#dcfce7')}</div>
 
             {CAMPOS_FORMULARIO.length === 0 ? (
-              <p style={{ color: '#6b7280', fontWeight: 'bold' }}>El administrador desactivó todos los tipos de consumo para esta empresa.</p>
+              <p style={{ color: '#6b7280', fontWeight: 600 }}>El administrador desactivó todos los tipos de consumo para esta empresa.</p>
             ) : (
               <div className="data-inputs-row">
                 {CAMPOS_FORMULARIO.map((item) => (
                   <div key={item.key}>
-                    <label style={{ fontWeight: 'bold', color: item.colorText, fontSize: '14px', marginBottom: '8px', display: 'block' }}>{item.label}</label>
+                    <label style={{ fontWeight: 700, color: item.colorText, fontSize: '13px', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}><Ico n={item.icono} s={15} /> {item.label}</label>
                     <input type="number" value={item.value} onChange={(e) => item.setter(e.target.value)}
-                      style={{ ...baseInputStyle, width: '100%', borderColor: item.color, borderSize: '3px', fontSize: '15px', padding: '12px' }}
+                      style={{ ...baseInputStyle, width: '100%', borderColor: item.color, fontSize: '15px', padding: '12px' }}
                       placeholder="0.00" />
                   </div>
                 ))}
 
                 <div>
-                  <button onClick={async () => {
+                  <button className="eco-btn" onClick={async () => {
                     const valores = {};
                     for (const campo of CAMPOS_FORMULARIO) {
                       const str = String(campo.value).trim();
@@ -2354,42 +2586,45 @@ function App() {
                     } catch (error) {
                       mostrarAlerta("Error de conexión al servidor.", 'error');
                     }
-                  }} style={{ width: '100%', padding: '14px 20px', background: colors.primary, color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '14px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>GUARDAR DATOS</button>
+                  }} style={boton('linear-gradient(120deg, #16a34a, #0f766e)', { width: '100%', padding: '15px 20px', fontSize: '14px', borderRadius: '12px' })}><Ico n="check" s={16} /> Guardar datos</button>
                 </div>
               </div>
             )}
           </div>
         ) : (
-          <div style={{ marginBottom: '25px', padding: '14px 18px', borderRadius: '14px', backgroundColor: '#e0f2fe', border: '2px solid #bae6fd', color: colors.aguaText, fontWeight: 'bold', fontSize: '14px' }}>
-            👁️ Estás en modo de solo lectura: puedes consultar las gráficas, el historial y descargar reportes. La captura y edición de datos las realiza el administrador de tu empresa.
+          <div style={{ marginBottom: '26px', padding: '15px 20px', borderRadius: '16px', backgroundColor: '#e0f2fe', border: '1px solid #bae6fd', borderLeft: '5px solid #0ea5e9', color: colors.aguaText, fontWeight: 600, fontSize: '14px', display: 'flex', alignItems: 'center', gap: '12px', lineHeight: 1.5 }}>
+            <Ico n="eye" s={22} />
+            <span>Estás en modo de solo lectura: puedes consultar las gráficas, el historial y descargar reportes. La captura y edición de datos las realiza el administrador de tu empresa.</span>
           </div>
         )}
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px', marginBottom: '35px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', marginBottom: '30px' }}>
           {camposHabilitados.luz && <GraficaLuz datos={registros} />}
           {camposHabilitados.agua && <GraficaAgua datos={registros} />}
           <GraficaResiduos registros={registros} periodo={periodo} camposHabilitados={camposHabilitados} />
         </div>
 
-        <div style={{ ...cardStyle, backgroundColor: '#fff', border: `3px solid ${colors.agua}`, padding: '20px' }}>
-          <h3 style={{ marginTop: 0, color: '#111827', fontWeight: 'bold', fontSize: '20px', borderBottom: '3px solid #e5e7eb', paddingBottom: '15px', marginBottom: '20px' }}>📅 Historial de Registros</h3>
+        <div className="eco-enter" style={{ ...panelStyle(colors.agua), padding: '24px' }}>
+          <div style={{ borderBottom: `1px solid ${colors.line}`, paddingBottom: '16px', marginBottom: '14px' }}>
+            {tituloPanel('calendar', 'Historial de registros', colors.aguaText, '#e0f2fe')}
+          </div>
 
           <div style={{ width: '100%', overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '800px', borderCollapse: 'collapse', textAlign: 'center' }}>
               <thead>
-                <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', fontSize: '14px', borderBottom: '3px solid #d1d5db' }}>
-                  <th style={{ padding: '15px', fontWeight: 'bold' }}>Fecha</th>
-                  {camposHabilitados.luz && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.luzText }}>Luz (kWh)</th>}
-                  {camposHabilitados.agua && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.aguaText }}>Agua (m³)</th>}
-                  {camposHabilitados.organicos && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.organicosText }}>Orgánicos (kg)</th>}
-                  {camposHabilitados.inorganicos && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.inorganicosText }}>Inorgánicos (kg)</th>}
-                  {camposHabilitados.otros && <th style={{ padding: '15px', fontWeight: 'bold', color: colors.otrosText }}>Otros (kg)</th>}
-                  {esAdministrador && <th style={{ padding: '15px', fontWeight: 'bold' }}>Acciones</th>}
+                <tr style={theadEstilo}>
+                  <th style={{ ...thEstilo, padding: '14px', color: '#334155' }}>Fecha</th>
+                  {camposHabilitados.luz && <th style={{ ...thEstilo, padding: '14px', color: colors.luzText }}>Luz (kWh)</th>}
+                  {camposHabilitados.agua && <th style={{ ...thEstilo, padding: '14px', color: colors.aguaText }}>Agua (m³)</th>}
+                  {camposHabilitados.organicos && <th style={{ ...thEstilo, padding: '14px', color: colors.organicosText }}>Orgánicos (kg)</th>}
+                  {camposHabilitados.inorganicos && <th style={{ ...thEstilo, padding: '14px', color: colors.inorganicosText }}>Inorgánicos (kg)</th>}
+                  {camposHabilitados.otros && <th style={{ ...thEstilo, padding: '14px', color: colors.otrosText }}>Otros (kg)</th>}
+                  {esAdministrador && <th style={{ ...thEstilo, padding: '14px', color: '#334155' }}>Acciones</th>}
                 </tr>
               </thead>
               <tbody>
                 {registros.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: '30px', color: '#6b7280', fontSize: '16px', fontWeight: 'bold' }}>No hay registros disponibles en la base de datos.</td></tr>
+                  <tr><td colSpan={7} style={{ padding: '34px', color: '#6b7280', fontSize: '15px', fontWeight: 600 }}>Aún no hay registros. Cuando lleguen lecturas, aparecerán aquí.</td></tr>
                 ) : (
                   registros.map((row) => {
                     const isEditing = esAdministrador && editingRowId === row.id;
@@ -2403,11 +2638,11 @@ function App() {
                     ].filter(c => camposHabilitados[c.key]);
 
                     return (
-                      <tr key={idRegistro} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: isEditing ? '#f0f9ff' : 'transparent', transition: 'background-color 0.2s' }}>
-                        <td style={{ padding: '15px', fontSize: '14px', color: '#4b5563', fontWeight: 'bold' }}>{formatearFecha(row.fecha_registro)}</td>
+                      <tr className="eco-row" key={idRegistro} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: isEditing ? '#f0f9ff' : 'transparent', transition: 'background-color 0.2s' }}>
+                        <td style={{ padding: '14px', fontSize: '14px', color: '#475569', fontWeight: 600 }}>{formatearFecha(row.fecha_registro)}</td>
 
                         {celdas.map(cell => (
-                          <td key={cell.key} style={{ padding: '15px', fontWeight: 'bold', color: cell.color, fontSize: '15px' }}>
+                          <td key={cell.key} style={{ padding: '14px', fontWeight: 700, color: cell.color, fontSize: '15px' }}>
                             {isEditing ? (
                               <input type="number" style={{ ...baseInputStyle, width: '90px', padding: '8px', fontSize: '14px', textAlign: 'center', borderColor: cell.border }}
                                 value={editRowData[cell.key] ?? ''}
@@ -2421,65 +2656,67 @@ function App() {
                         ))}
 
                         {esAdministrador && (
-                          <td style={{ padding: '15px', display: 'flex', gap: '10px', justifyContent: 'center', alignItems: 'center' }}>
-                            {isEditing ? (
-                              <>
-                                <button onClick={async () => {
-                                  const elStr = editRowData.luz !== undefined && editRowData.luz !== null ? String(editRowData.luz).trim() : '';
-                                  const eaStr = editRowData.agua !== undefined && editRowData.agua !== null ? String(editRowData.agua).trim() : '';
-                                  const eoStr = editRowData.organicos !== undefined && editRowData.organicos !== null ? String(editRowData.organicos).trim() : '';
-                                  const eiStr = editRowData.inorganicos !== undefined && editRowData.inorganicos !== null ? String(editRowData.inorganicos).trim() : '';
-                                  const eotStr = editRowData.otros !== undefined && editRowData.otros !== null ? String(editRowData.otros).trim() : '';
+                          <td style={{ padding: '14px' }}>
+                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', alignItems: 'center' }}>
+                              {isEditing ? (
+                                <>
+                                  <button className="eco-btn" onClick={async () => {
+                                    const elStr = editRowData.luz !== undefined && editRowData.luz !== null ? String(editRowData.luz).trim() : '';
+                                    const eaStr = editRowData.agua !== undefined && editRowData.agua !== null ? String(editRowData.agua).trim() : '';
+                                    const eoStr = editRowData.organicos !== undefined && editRowData.organicos !== null ? String(editRowData.organicos).trim() : '';
+                                    const eiStr = editRowData.inorganicos !== undefined && editRowData.inorganicos !== null ? String(editRowData.inorganicos).trim() : '';
+                                    const eotStr = editRowData.otros !== undefined && editRowData.otros !== null ? String(editRowData.otros).trim() : '';
 
-                                  try {
-                                    const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, {
-                                      method: 'PUT',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({
-                                        luz: elStr ? Number(elStr) : null,
-                                        agua: eaStr ? Number(eaStr) : null,
-                                        organicos: eoStr ? Number(eoStr) : null,
-                                        inorganicos: eiStr ? Number(eiStr) : null,
-                                        otros: eotStr ? Number(eotStr) : null
-                                      })
-                                    });
-                                    if (res.ok) {
-                                      mostrarAlerta("Registro histórico actualizado correctamente.", 'success');
-                                      setEditingRowId(null);
-                                      cargarDatos();
-                                    } else {
-                                      mostrarAlerta("Ocurrió un error al intentar actualizar el registro.", 'error');
-                                    }
-                                  } catch (error) {
-                                    mostrarAlerta("Error de conexión al intentar actualizar los datos.", 'error');
-                                  }
-                                }} style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}>✔️ Guardar</button>
-                                <button onClick={() => setEditingRowId(null)} style={{ background: '#9ca3af', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}>❌ Cancelar</button>
-                              </>
-                            ) : (
-                              <>
-                                <button onClick={() => {
-                                  setEditingRowId(idRegistro);
-                                  setEditRowData({ luz: row.luz, agua: row.agua, organicos: row.organicos, inorganicos: row.inorganicos, otros: row.otros });
-                                }} style={{ background: colors.agua, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>✏️ Editar</button>
-
-                                <button onClick={async () => {
-                                  if (window.confirm("¿Estás seguro de eliminar este registro histórico? Esta acción es irreversible.")) {
                                     try {
-                                      const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, { method: 'DELETE' });
+                                      const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, {
+                                        method: 'PUT',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                          luz: elStr ? Number(elStr) : null,
+                                          agua: eaStr ? Number(eaStr) : null,
+                                          organicos: eoStr ? Number(eoStr) : null,
+                                          inorganicos: eiStr ? Number(eiStr) : null,
+                                          otros: eotStr ? Number(eotStr) : null
+                                        })
+                                      });
                                       if (res.ok) {
-                                        mostrarAlerta("Registro eliminado de la base de datos.", 'success');
+                                        mostrarAlerta("Registro histórico actualizado correctamente.", 'success');
+                                        setEditingRowId(null);
                                         cargarDatos();
                                       } else {
-                                        mostrarAlerta("No se pudo eliminar el registro histórico.", 'error');
+                                        mostrarAlerta("Ocurrió un error al intentar actualizar el registro.", 'error');
                                       }
                                     } catch (error) {
-                                      mostrarAlerta("Error de conexión al intentar eliminar el registro.", 'error');
+                                      mostrarAlerta("Error de conexión al intentar actualizar los datos.", 'error');
                                     }
-                                  }
-                                }} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}>🗑️ Eliminar</button>
-                              </>
-                            )}
+                                  }} style={boton(colors.primary, { padding: '8px 14px' })}><Ico n="check" s={14} /> Guardar</button>
+                                  <button className="eco-btn" onClick={() => setEditingRowId(null)} style={boton('#94a3b8', { padding: '8px 14px' })}><Ico n="x" s={14} /> Cancelar</button>
+                                </>
+                              ) : (
+                                <>
+                                  <button className="eco-btn" onClick={() => {
+                                    setEditingRowId(idRegistro);
+                                    setEditRowData({ luz: row.luz, agua: row.agua, organicos: row.organicos, inorganicos: row.inorganicos, otros: row.otros });
+                                  }} style={boton(colors.agua, { padding: '8px 14px' })}><Ico n="pencil" s={14} /> Editar</button>
+
+                                  <button className="eco-btn" onClick={async () => {
+                                    if (window.confirm("¿Estás seguro de eliminar este registro histórico? Esta acción es irreversible.")) {
+                                      try {
+                                        const res = await fetch(`${API_BASE}/api/registros/${idRegistro}`, { method: 'DELETE' });
+                                        if (res.ok) {
+                                          mostrarAlerta("Registro eliminado de la base de datos.", 'success');
+                                          cargarDatos();
+                                        } else {
+                                          mostrarAlerta("No se pudo eliminar el registro histórico.", 'error');
+                                        }
+                                      } catch (error) {
+                                        mostrarAlerta("Error de conexión al intentar eliminar el registro.", 'error');
+                                      }
+                                    }
+                                  }} style={boton('#ef4444', { padding: '8px 14px' })}><Ico n="trash" s={14} /> Eliminar</button>
+                                </>
+                              )}
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -2492,7 +2729,7 @@ function App() {
         </div>
       </main>
 
-      <footer style={{ textAlign: 'center', padding: '20px', color: '#6b7280', fontSize: '14px', borderTop: '1px solid #e5e7eb', backgroundColor: '#fff' }}>
+      <footer style={{ textAlign: 'center', padding: '22px', color: '#64748b', fontSize: '13px', borderTop: `1px solid ${colors.line}`, backgroundColor: 'rgba(255,255,255,0.85)' }}>
         © 2026 Plataforma EcoTrack. Todos los derechos reservados.
       </footer>
     </div>
