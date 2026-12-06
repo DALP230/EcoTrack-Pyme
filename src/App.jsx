@@ -139,18 +139,31 @@ const sumarRegistros = (lista) => lista.reduce(
 // ==========================================
 // GRÁFICAS
 // ==========================================
+// Calcula cada cuántas marcas mostrar una etiqueta en el eje X, para que no se encimen
+const calcularIntervaloEjeX = (cantidad, maximoEtiquetas = 8) => Math.max(0, Math.ceil(cantidad / maximoEtiquetas) - 1);
+
 function GraficaLuz({ datos }) {
   const datosCronologicos = [...datos].slice(0, 31).reverse();
+  const intervaloEjeX = calcularIntervaloEjeX(datosCronologicos.length);
   return (
     <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.luz}`, flex: '1 1 300px' }}>
       <h3 style={{ marginTop: 0, marginBottom: '20px', color: colors.luzText, fontSize: '18px', textAlign: 'center', fontWeight: 'bold' }}>⚡ Consumo de Luz</h3>
-      <div style={{ width: '100%', height: 250 }}>
+      <div style={{ width: '100%', height: 270 }}>
         <ResponsiveContainer>
-          <BarChart data={datosCronologicos}>
+          <BarChart data={datosCronologicos} margin={{ bottom: 15 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="fecha_registro" tickFormatter={(t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }} style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
+            <XAxis
+              dataKey="fecha_registro"
+              tickFormatter={(t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }}
+              interval={intervaloEjeX}
+              angle={-35}
+              textAnchor="end"
+              height={55}
+              tickMargin={8}
+              style={{ fontSize: '11px', fontWeight: 'bold', fill: '#374151' }}
+            />
             <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
-            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} />
+            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} labelFormatter={(t) => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleDateString(); }} />
             <Legend wrapperStyle={{ fontWeight: 'bold' }} />
             <Bar dataKey="luz" name="Luz (kWh)" fill={colors.luz} radius={[6, 6, 0, 0]} />
           </BarChart>
@@ -162,16 +175,26 @@ function GraficaLuz({ datos }) {
 
 function GraficaAgua({ datos }) {
   const datosCronologicos = [...datos].slice(0, 31).reverse();
+  const intervaloEjeX = calcularIntervaloEjeX(datosCronologicos.length);
   return (
     <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '20px', boxShadow: '0 8px 20px rgba(0,0,0,0.08)', border: `2px solid ${colors.agua}`, flex: '1 1 300px' }}>
       <h3 style={{ marginTop: 0, marginBottom: '20px', color: colors.aguaText, fontSize: '18px', textAlign: 'center', fontWeight: 'bold' }}>💧 Consumo de Agua</h3>
-      <div style={{ width: '100%', height: 250 }}>
+      <div style={{ width: '100%', height: 270 }}>
         <ResponsiveContainer>
-          <LineChart data={datosCronologicos}>
+          <LineChart data={datosCronologicos} margin={{ bottom: 15 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="fecha_registro" tickFormatter={(t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }} style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
+            <XAxis
+              dataKey="fecha_registro"
+              tickFormatter={(t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }}
+              interval={intervaloEjeX}
+              angle={-35}
+              textAnchor="end"
+              height={55}
+              tickMargin={8}
+              style={{ fontSize: '11px', fontWeight: 'bold', fill: '#374151' }}
+            />
             <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
-            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} />
+            <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} labelFormatter={(t) => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleDateString(); }} />
             <Legend wrapperStyle={{ fontWeight: 'bold' }} />
             <Line type="monotone" dataKey="agua" name="Agua (m³)" stroke={colors.agua} strokeWidth={4} activeDot={{ r: 10, strokeWidth: 2, stroke: '#fff' }} dot={{ strokeWidth: 3 }} />
           </LineChart>
@@ -243,7 +266,7 @@ function GraficaResiduos({ registros, periodo, camposHabilitados }) {
         {vista === 'total' ? periodo.etiqueta : 'Últimos 31 días'}
       </p>
 
-      <div style={{ width: '100%', height: 250, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', height: vista === 'total' ? 250 : 270, display: 'flex', justifyContent: 'center' }}>
         <ResponsiveContainer>
           {vista === 'total' ? (
             <PieChart>
@@ -256,9 +279,17 @@ function GraficaResiduos({ registros, periodo, camposHabilitados }) {
               <Legend wrapperStyle={{ fontWeight: 'bold' }} />
             </PieChart>
           ) : (
-            <BarChart data={datosPorDia}>
+            <BarChart data={datosPorDia} margin={{ bottom: 15 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="etiqueta" style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
+              <XAxis
+                dataKey="etiqueta"
+                interval={calcularIntervaloEjeX(datosPorDia.length)}
+                angle={-35}
+                textAnchor="end"
+                height={55}
+                tickMargin={8}
+                style={{ fontSize: '11px', fontWeight: 'bold', fill: '#374151' }}
+              />
               <YAxis style={{ fontSize: '12px', fontWeight: 'bold', fill: '#374151' }} />
               <Tooltip contentStyle={{ fontWeight: 'bold', borderRadius: '8px' }} formatter={(value) => `${Number(value).toFixed(2)} kg`} />
               <Legend wrapperStyle={{ fontWeight: 'bold' }} />
@@ -646,6 +677,23 @@ function App() {
     }
   };
 
+  const eliminarEmpresaGlobal = async (empresa) => {
+    const advertencia = `¿Eliminar "${empresa.nombre_comercial}" junto con sus ${empresa.total_usuarios} usuario(s) y ${empresa.total_registros} registro(s)? Esta acción es irreversible.`;
+    if (!window.confirm(advertencia)) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/empresas/${empresa.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        mostrarAlerta(`"${empresa.nombre_comercial}" eliminada.`, 'success');
+        setEmpresasGlobal(prev => prev.filter(e => e.id !== empresa.id));
+      } else {
+        mostrarAlerta(data.message || "No se pudo eliminar la empresa.", 'error');
+      }
+    } catch (error) {
+      mostrarAlerta("Error de conexión al eliminar la empresa.", 'error');
+    }
+  };
+
   const handleCrearAdmin = async () => {
     const { empresaId, nombre, correo, password } = formCrearAdmin;
     if (!empresaId) return mostrarAlerta("Selecciona la empresa para ese administrador.", 'error');
@@ -808,22 +856,26 @@ function App() {
       }
 
       const doc = new jsPDF();
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(22);
-      doc.setTextColor(colors.organicosText);
-      doc.text("Reporte de Sostenibilidad - EcoTrack", 14, 25);
 
-      doc.setLineWidth(1);
-      doc.setDrawColor(colors.primary);
-      doc.line(14, 30, 196, 30);
+      // Encabezado con franja de color de marca, para que se vea como un reporte profesional
+      doc.setFillColor(colors.primary);
+      doc.rect(0, 0, 210, 22, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(18);
+      doc.setTextColor('#ffffff');
+      doc.text("EcoTrack — Reporte de Sostenibilidad", 14, 14);
 
       doc.setFontSize(12);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(55, 65, 81);
-      doc.text(`Empresa: ${companyData.nombreComercial || 'EcoTrack Principal'}`, 14, 40);
-      doc.text(`Periodo: ${periodo.etiqueta}`, 14, 47);
-      doc.text(`Generado por: ${userData.nombre || 'Usuario'} (Rol: ${(userRol || 'user').toUpperCase()})`, 14, 54);
-      doc.text(`Fecha de emisión: ${ahora.toLocaleDateString()}`, 14, 61);
+      doc.text(`Empresa: ${companyData.nombreComercial || 'EcoTrack Principal'}`, 14, 32);
+      doc.text(`Periodo: ${periodo.etiqueta}`, 14, 39);
+      doc.text(`Generado por: ${userData.nombre || 'Usuario'} (Rol: ${(userRol || 'user').toUpperCase()})`, 14, 46);
+      doc.text(`Fecha de emisión: ${ahora.toLocaleDateString()}`, 14, 53);
+
+      doc.setDrawColor(colors.primary);
+      doc.setLineWidth(0.4);
+      doc.line(14, 58, 196, 58);
 
       const aplicarTabla = (opciones) => {
         if (typeof autoTable === 'function') {
@@ -865,14 +917,14 @@ function App() {
       aplicarTabla({
         head: [columnasCabecera],
         body: tableRows,
-        startY: 68,
+        startY: 64,
         theme: 'grid',
         styles: estilosBase,
         headStyles: estilosEncabezado,
         alternateRowStyles: { fillColor: '#f9fafb' }
       });
 
-      let y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 68) + 14;
+      let y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 64) + 14;
 
       const dibujarResumen = (titulo, filas) => {
         const totales = sumarRegistros(filas);
@@ -915,6 +967,20 @@ function App() {
       const filasHoy = lista.filter(r => fechaParaExportar(r.fecha_registro) === hoyTexto);
       if (filasHoy.length > 0) {
         dibujarResumen(`Total del día (${hoyTexto})`, filasHoy);
+      }
+
+      // Pie de página profesional, igual en todas las hojas del documento
+      const totalPaginas = doc.internal.getNumberOfPages();
+      for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+        doc.setPage(pagina);
+        doc.setDrawColor(colors.primary);
+        doc.setLineWidth(0.3);
+        doc.line(14, 285, 196, 285);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(107, 114, 128);
+        doc.text('Plataforma EcoTrack — Gestión Ambiental Corporativa', 14, 291);
+        doc.text(`Página ${pagina} de ${totalPaginas}`, 196, 291, { align: 'right' });
       }
 
       doc.save(`Reporte_EcoTrack_${periodo.sufijo}.pdf`);
@@ -1325,23 +1391,53 @@ function App() {
   // VISTA 2A: PANEL GLOBAL (SOLO SUPER ADMIN)
   // ==========================================
   if (isLoggedIn && !hasCompany && userRol === 'superadmin') {
+    const totalesGlobal = empresasGlobal.reduce((a, e) => ({
+      usuarios: a.usuarios + Number(e.total_usuarios || 0),
+      pendientes: a.pendientes + Number(e.total_pendientes || 0),
+      registros: a.registros + Number(e.total_registros || 0)
+    }), { usuarios: 0, pendientes: 0, registros: 0 });
+
+    const estiloTarjetaStat = (color) => ({
+      flex: '1 1 160px', backgroundColor: '#fff', borderRadius: '16px', padding: '16px 18px',
+      border: `2px solid ${color}`, boxShadow: '0 4px 10px rgba(0,0,0,0.05)'
+    });
+
     return (
-      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '40px 20px', boxSizing: 'border-box', backgroundColor: '#0f172a', background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' }}>
+      <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '40px 20px', boxSizing: 'border-box', background: 'linear-gradient(135deg, #e0f2fe 0%, #ecfdf5 100%)' }}>
         {renderEcoAlerta()}
-        <div style={{ ...cardStyle, width: '100%', maxWidth: '960px', boxSizing: 'border-box', backgroundColor: '#fff', border: `3px solid #334155` }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-            <h2 style={{ color: '#1e293b', fontWeight: 'bold', fontSize: '26px', margin: 0 }}>🌐 Panel Global — Super Admin</h2>
-            <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}>Cerrar Sesión</button>
+        <div style={{ ...cardStyle, width: '100%', maxWidth: '1000px', boxSizing: 'border-box', border: `3px solid ${colors.primary}` }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '6px' }}>
+            <h2 style={{ color: colors.organicosText, fontWeight: 'bold', fontSize: '26px', margin: 0 }}>🌐 Panel Global — Super Admin</h2>
+            <button onClick={handleLogout} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '12px 22px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 3px 5px rgba(239, 68, 68, 0.3)' }}>Cerrar Sesión</button>
           </div>
           <p style={{ color: '#4b5563', fontSize: '14px', marginBottom: '20px' }}>
-            Hola, {userData.nombre}. Desde aquí puedes ver todas las empresas y sucursales registradas en EcoTrack, sin pertenecer a ninguna en particular.
+            Hola, {userData.nombre}. Desde aquí ves todas las empresas y sucursales de EcoTrack, sin pertenecer a ninguna en particular.
           </p>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '28px' }}>
+            <div style={estiloTarjetaStat(colors.primary)}>
+              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>EMPRESAS Y SUCURSALES</div>
+              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.organicosText }}>{empresasGlobal.length}</div>
+            </div>
+            <div style={estiloTarjetaStat(colors.aguaText)}>
+              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>USUARIOS APROBADOS</div>
+              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.aguaText }}>{totalesGlobal.usuarios}</div>
+            </div>
+            <div style={estiloTarjetaStat('#f59e0b')}>
+              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>SOLICITUDES PENDIENTES</div>
+              <div style={{ fontSize: '26px', fontWeight: 'bold', color: '#b45309' }}>{totalesGlobal.pendientes}</div>
+            </div>
+            <div style={estiloTarjetaStat(colors.organicos)}>
+              <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#6b7280' }}>REGISTROS DE CONSUMO</div>
+              <div style={{ fontSize: '26px', fontWeight: 'bold', color: colors.organicosText }}>{totalesGlobal.registros}</div>
+            </div>
+          </div>
 
           {cargandoGlobal ? (
             <p style={{ color: '#6b7280', fontWeight: 'bold' }}>Cargando panel global...</p>
           ) : (
-            <div style={{ width: '100%', overflowX: 'auto', marginBottom: '20px' }}>
-              <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'center' }}>
+            <div style={{ backgroundColor: '#fff', border: `3px solid ${colors.agua}`, borderRadius: '20px', padding: '18px', marginBottom: '28px', width: '100%', overflowX: 'auto', boxSizing: 'border-box' }}>
+              <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'center' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#f3f4f6', color: '#1f2937', fontSize: '13px', borderBottom: '3px solid #d1d5db' }}>
                     <th style={{ padding: '12px', textAlign: 'left' }}>Empresa</th>
@@ -1349,7 +1445,7 @@ function App() {
                     <th style={{ padding: '12px' }}>Pendientes</th>
                     <th style={{ padding: '12px' }}>Registros</th>
                     <th style={{ padding: '12px' }}>Último registro</th>
-                    <th style={{ padding: '12px' }}>Acción</th>
+                    <th style={{ padding: '12px' }}>Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1365,15 +1461,21 @@ function App() {
                       <td style={{ padding: '12px', fontWeight: 'bold', color: Number(emp.total_pendientes) > 0 ? '#b45309' : '#9ca3af' }}>{emp.total_pendientes}</td>
                       <td style={{ padding: '12px', fontWeight: 'bold', color: colors.organicosText }}>{emp.total_registros}</td>
                       <td style={{ padding: '12px', fontSize: '13px', color: '#4b5563' }}>{emp.ultimo_registro ? formatearFecha(emp.ultimo_registro) : '—'}</td>
-                      <td style={{ padding: '12px' }}>
+                      <td style={{ padding: '12px', display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
                         <button
                           onClick={() => {
                             setCompanyData({ id: emp.id, nombreComercial: emp.nombre_comercial, rfc: emp.rfc, ciudad: emp.ciudad, camposHabilitados: emp.campos_habilitados || CAMPOS_DEFECTO });
                             setHasCompany(true);
                           }}
-                          style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                          style={{ background: colors.primary, color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
                         >
                           Entrar
+                        </button>
+                        <button
+                          onClick={() => eliminarEmpresaGlobal(emp)}
+                          style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                        >
+                          🗑️ Eliminar
                         </button>
                       </td>
                     </tr>
@@ -1386,7 +1488,7 @@ function App() {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px' }}>
             {mostrarFormNuevaEmpresa ? (
               <div style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-                <h4 style={{ marginTop: 0, color: '#334155' }}>➕ Registrar nueva empresa</h4>
+                <h4 style={{ marginTop: 0, color: colors.organicosText }}>➕ Registrar nueva empresa</h4>
                 <input type="text" placeholder="Nombre comercial" style={{ ...loginInputStyle, marginBottom: '12px' }}
                   value={nuevaEmpresa.nombreComercial}
                   onChange={(e) => setNuevaEmpresa({ ...nuevaEmpresa, nombreComercial: e.target.value })} />
@@ -1404,14 +1506,14 @@ function App() {
                 </div>
               </div>
             ) : (
-              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ flex: '1 1 300px', padding: '14px', background: '#fff', color: '#334155', border: '3px dashed #334155', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
+              <button onClick={() => setMostrarFormNuevaEmpresa(true)} style={{ flex: '1 1 300px', padding: '16px', background: '#fff', color: colors.primary, border: `3px dashed ${colors.primary}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
                 ➕ Registrar nueva empresa
               </button>
             )}
 
             {mostrarFormCrearAdmin ? (
               <div style={{ flex: '1 1 300px', padding: '20px', borderRadius: '16px', backgroundColor: '#f8fafc', border: '2px solid #e2e8f0', textAlign: 'left' }}>
-                <h4 style={{ marginTop: 0, color: '#334155' }}>👤 Crear administrador para una empresa</h4>
+                <h4 style={{ marginTop: 0, color: colors.aguaText }}>👤 Crear administrador para una empresa</h4>
                 <select style={{ ...loginInputStyle, marginBottom: '12px', cursor: 'pointer' }}
                   value={formCrearAdmin.empresaId}
                   onChange={(e) => setFormCrearAdmin({ ...formCrearAdmin, empresaId: e.target.value })}>
@@ -1437,7 +1539,7 @@ function App() {
                 </div>
               </div>
             ) : (
-              <button onClick={() => setMostrarFormCrearAdmin(true)} style={{ flex: '1 1 300px', padding: '14px', background: '#fff', color: colors.aguaText, border: `3px dashed ${colors.aguaText}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
+              <button onClick={() => setMostrarFormCrearAdmin(true)} style={{ flex: '1 1 300px', padding: '16px', background: '#fff', color: colors.aguaText, border: `3px dashed ${colors.aguaText}`, borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' }}>
                 👤 Crear administrador para una empresa
               </button>
             )}
